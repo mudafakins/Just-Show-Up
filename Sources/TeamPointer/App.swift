@@ -281,6 +281,10 @@ extension AppDelegate {
             showPopover()
             try? await Task.sleep(for: .seconds(1.5))
             await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("panel.png"))
+            team.isShowingSoundboard = true
+            try? await Task.sleep(for: .seconds(0.8))
+            await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("soundboard.png"))
+            team.isShowingSoundboard = false
             popover.performClose(nil)
 
             let games = team.games

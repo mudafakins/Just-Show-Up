@@ -411,11 +411,13 @@ private struct SoundboardCard: View {
                         ForEach(Soundboard.clips) { tile($0, isFavourite: false) }
                     }
                 }
+                // Keep the last column clear of the scroll bar, so its hearts can be clicked.
+                .padding(.trailing, 12)
             }
             .frame(height: 252)
         }
         .padding(10)
-        .frame(width: 292)
+        .frame(width: 304)
         .background(
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color(white: 0.08))
