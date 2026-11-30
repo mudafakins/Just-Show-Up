@@ -129,7 +129,7 @@ final class GameStore: ObservableObject {
         if isInRoom() { send(GameMessage(t: .coin, heads: heads, flip: id), true) }
     }
 
-    static let flipDuration = 1.6
+    static let flipDuration = CoinToss.duration
 
     private func startFlip(heads: Bool, by name: String, id: String, mine: Bool) {
         guard id != lastFlipID else { return }
@@ -138,11 +138,21 @@ final class GameStore: ObservableObject {
         flipBy = mine ? "You" : name
         flipStartedAt = Date()
         flipLanded = false
+        CoinSounds.flick()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.05))
+            if lastFlipID == id { CoinSounds.whoosh() }
+        }
+        for (at, strength) in CoinToss.impacts {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(at))
+                if lastFlipID == id { CoinSounds.clink(strength) }
+            }
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(Self.flipDuration))
             guard lastFlipID == id else { return }
             flipLanded = true
-            Sounds.play(.unmuted)
         }
     }
 
@@ -425,7 +435,7 @@ final class GamesWindow {
     func show(_ games: GameStore, activate: Bool = true) {
         if window == nil {
             let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
+                contentRect: NSRect(x: 0, y: 0, width: 560, height: 540),
                 styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered, defer: false
             )
@@ -437,6 +447,9 @@ final class GamesWindow {
             w.contentView = NSHostingView(rootView: GamesView().environmentObject(games))
             w.setFrameAutosaveName("GamesWindow")
             if !w.setFrameUsingName("GamesWindow") { w.center() }
+            // Room for the coin toss (older saved sizes were shorter).
+            w.contentMinSize = NSSize(width: 560, height: 540)
+            if w.frame.height < 540 + 28 { w.setContentSize(NSSize(width: max(w.frame.width, 560), height: 540)) }
             window = w
         }
         if activate {
@@ -484,14 +497,16 @@ private struct CoinView: View {
     var body: some View {
         VStack(spacing: 22) {
             Spacer(minLength: 0)
-            TimelineView(.animation) { context in
-                let angle = angle(at: context.date)
-                let showingTails = (Int(angle) % 360 + 360) % 360 > 90 && (Int(angle) % 360 + 360) % 360 < 270
-                CoinFace(tails: showingTails)
-                    .rotation3DEffect(.degrees(angle), axis: (x: 1, y: 0, z: 0), perspective: 0.4)
-                    .scaleEffect(1 + 0.18 * sin(progress(at: context.date) * .pi))
-            }
-            .frame(width: 170, height: 170)
+            RealisticCoinView(toss: games.flipStartedAt == nil ? nil : CoinToss(heads: games.coinHeads),
+                              startedAt: games.flipStartedAt, size: 130)
+                .frame(width: 300, height: 300)
+                .background(alignment: .bottom) {
+                    // The table the coin lands on.
+                    Ellipse()
+                        .fill(RadialGradient(colors: [Color(white: 0.13), Color(white: 0.04), .clear], center: .center, startRadius: 10, endRadius: 170))
+                        .frame(width: 360, height: 90)
+                        .offset(y: 4)
+                }
 
             Text(caption)
                 .font(.system(size: 15, weight: .semibold))

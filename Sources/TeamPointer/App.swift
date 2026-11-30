@@ -303,12 +303,22 @@ extension AppDelegate {
             games.colorFor = { $0 == bot ? .blue : .pink }
             team.showGames()
             try? await Task.sleep(for: .seconds(0.5))
-            games.flipCoin()
-            try? await Task.sleep(for: .seconds(0.6))
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("coin-spinning.png"))
-            try? await Task.sleep(for: .seconds(1.6))
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("coin-landed.png"))
-            print("GAMES-SELFTEST coin: \(games.coinHeads ? "heads" : "tails")")
+            for round in 1 ... 2 {
+                games.flipCoin()
+                let start = Date()
+                for (label, at) in [("rising", 0.2), ("top", 0.6), ("falling", 1.05), ("bounce", 1.4), ("settled", 2.5)] {
+                    try? await Task.sleep(for: .seconds(max(0, at - Date().timeIntervalSince(start))))
+                    await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("coin\(round)-\(label).png"))
+                }
+                print("GAMES-SELFTEST coin \(round): \(games.coinHeads ? "heads" : "tails")")
+            }
+            var mismatches = 0
+            for _ in 0 ..< 200 {
+                let heads = Bool.random()
+                let a = CoinToss(heads: heads).frame(at: CoinToss.duration).angle.truncatingRemainder(dividingBy: 360)
+                if (a > 90 && a < 270) == heads { mismatches += 1 }
+            }
+            print("GAMES-SELFTEST coin faces: \(mismatches) mismatches in 200")
 
             games.tab = .pong
             games.play()
