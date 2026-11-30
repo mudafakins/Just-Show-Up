@@ -81,7 +81,10 @@ final class TeamStore: ObservableObject {
 
     // Rooms
     /// Set while I'm in a room.
-    @Published var call: CallState?
+    @Published var call: CallState? {
+        // Leaving or switching rooms ends my place at the ping pong table.
+        didSet { if oldValue?.room != call?.room || oldValue?.isConnecting != call?.isConnecting { games.peersChanged() } }
+    }
     /// When I last finished joining a room (for the teammate chimes).
     private var joinedAt = Date.distantPast
     /// Which room each teammate is in, from presence (known even when I'm in none).
@@ -128,6 +131,8 @@ final class TeamStore: ObservableObject {
     private var networkKey: String?
     private var isReconnecting = false
     private let engine = CallEngine()
+    /// Coin flip and ping pong with the people in my room.
+    let games = GameStore()
 
     init() {
         guard let config = AppConfig.load() else {
@@ -137,6 +142,31 @@ final class TeamStore: ObservableObject {
         }
         let client = makeSupabaseClient(config)
         self.client = client
+
+        games.myID = { [weak self] in self?.me?.id }
+        games.roomPeers = { [weak self] in self?.call?.connected ?? [] }
+        games.isInRoom = { [weak self] in self?.call.map { !$0.isConnecting } ?? false }
+        games.nameFor = { [weak self] id in
+            guard let self else { return "Teammate" }
+            if self.me?.id == id { return self.me?.name ?? "Me" }
+            let name = self.teammates.first { $0.id == id }?.name ?? "Teammate"
+            return name.components(separatedBy: " ").first ?? name
+        }
+        games.colorFor = { [weak self] id in
+            guard let self else { return .pink }
+            let person = self.me?.id == id ? self.me : self.teammates.first { $0.id == id }
+            return person?.color ?? .pink
+        }
+        games.send = { [weak self] message, reliable in
+            guard let data = try? JSONEncoder().encode(message) else { return }
+            self?.engine.sendGame(data, reliable: reliable)
+        }
+        games.openWindow = { [weak self] in
+            guard let self else { return }
+            // Someone else flipped: show it without stealing focus from what I'm doing.
+            GamesWindow.shared.show(self.games, activate: false)
+        }
+        engine.onGame = { [weak self] data, user in self?.games.receive(data, from: user) }
 
         engine.onSoundboard = { id in
             if id == "stop" { return Soundboard.stop() }
@@ -157,6 +187,7 @@ final class TeamStore: ObservableObject {
             self.call?.connected = ids
             for id in ids { self.ringingTeammates[id] = nil }
             self.refreshOnline()
+            self.games.peersChanged()
         }
         engine.onRemoteSharesChanged = { [weak self] ids in
             guard let self else { return }
@@ -760,6 +791,12 @@ final class TeamStore: ObservableObject {
         callerGoneCheck?.cancel()
         callerGoneCheck = nil
         Ringtone.stop()
+    }
+
+    /// Opens the Games window (coin flip and ping pong).
+    func showGames() {
+        isShowingSoundboard = false
+        GamesWindow.shared.show(games)
     }
 
     /// Plays a soundboard clip here and, when I'm in a room, for everyone in it.

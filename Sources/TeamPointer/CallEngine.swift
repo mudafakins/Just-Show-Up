@@ -37,6 +37,8 @@ final class CallEngine {
     var onSpeakersChanged: ((Set<UUID>) -> Void)?
     /// A teammate in the room played a soundboard clip (its ringtone id), or "stop".
     var onSoundboard: ((String) -> Void)?
+    /// A games message (coin flip, ping pong) from someone in my room.
+    var onGame: ((Data, UUID) -> Void)?
 
     private var room: Room?
     private var relay: Relay?
@@ -146,6 +148,17 @@ final class CallEngine {
         Task {
             try? await room.localParticipant.publish(
                 data: Data(id.utf8), options: DataPublishOptions(topic: "soundboard", reliable: true)
+            )
+        }
+    }
+
+    /// Sends a games message to everyone else in the room. Unreliable for the fast
+    /// ping pong updates (a late one is useless), reliable for everything else.
+    func sendGame(_ data: Data, reliable: Bool) {
+        guard let room else { return }
+        Task {
+            try? await room.localParticipant.publish(
+                data: data, options: DataPublishOptions(topic: "games", reliable: reliable)
             )
         }
     }
@@ -366,6 +379,10 @@ private final class Relay: RoomDelegate, @unchecked Sendable {
         if topic == "soundboard", participant != nil {
             let id = String(decoding: data.prefix(200), as: UTF8.self)
             Task { @MainActor [engine] in engine?.onSoundboard?(id) }
+            return
+        }
+        if topic == "games", let user = participant?.identity.flatMap({ UUID(uuidString: $0.stringValue) }) {
+            Task { @MainActor [engine] in engine?.onGame?(data, user) }
             return
         }
         guard topic == "ink", let user = participant?.identity.flatMap({ UUID(uuidString: $0.stringValue) }) else { return }

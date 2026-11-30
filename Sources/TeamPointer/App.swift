@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import ScreenCaptureKit
+#endif
 import Combine
 
 // A plain AppKit entry point. A SwiftUI `App` would need a scene, and the only
@@ -62,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         #if DEBUG
         ColorSelfTest.runIfAsked()
         #endif
+        // Always dark: menus, popover and windows ignore the Mac's light mode.
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover)
@@ -95,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updater.start()
         #if DEBUG
         runStyleSelfTestIfAsked()
+        runGamesSelfTestIfAsked()
         #endif
         #if DEBUG
         RingSelfTest.runIfAsked(team: team)
@@ -138,6 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         window.title = AppInfo.name
         // The panel already shows the name; keep the title bar clean.
         window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .black
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.setFrameAutosaveName("MainWindow")
@@ -193,6 +201,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        // Paint the popover's own frame (and its arrow) black to match the panel.
+        if let frame = popover.contentViewController?.view.window?.contentView?.superview {
+            frame.wantsLayer = true
+            frame.layer?.backgroundColor = NSColor.black.cgColor
+        }
         watchForOutsideClicks()
         refreshTeam()
     }
@@ -251,6 +264,73 @@ extension AppDelegate {
             state("switched back to menu bar")
             exit(0)
         }
+    }
+}
+#endif
+
+#if DEBUG
+extension AppDelegate {
+    /// `--games-selftest <folder>`: opens the panel and the Games window, flips the coin,
+    /// plays ping pong against a pretend opponent, saves pictures and quits.
+    @MainActor func runGamesSelfTestIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--games-selftest"), i + 1 < args.count else { return }
+        let folder = URL(fileURLWithPath: args[i + 1])
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            showPopover()
+            try? await Task.sleep(for: .seconds(1.5))
+            await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("panel.png"))
+            popover.performClose(nil)
+
+            let games = team.games
+            let me = team.me?.id ?? UUID()
+            let bot = UUID()
+            games.myID = { me }
+            games.isInRoom = { true }
+            games.roomPeers = { [bot] }
+            games.send = { _, _ in }
+            games.nameFor = { $0 == bot ? "Akshat" : "Prady" }
+            games.colorFor = { $0 == bot ? .blue : .pink }
+            team.showGames()
+            try? await Task.sleep(for: .seconds(0.5))
+            games.flipCoin()
+            try? await Task.sleep(for: .seconds(0.6))
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("coin-spinning.png"))
+            try? await Task.sleep(for: .seconds(1.6))
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("coin-landed.png"))
+            print("GAMES-SELFTEST coin: \(games.coinHeads ? "heads" : "tails")")
+
+            games.tab = .pong
+            games.play()
+            print("GAMES-SELFTEST seat: left=\(games.left == me) right=\(games.right == nil ? "empty" : "taken")")
+            games.debugAddBot(bot)
+            // Move my paddle toward the ball, like a person would.
+            let follow = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
+                MainActor.assumeIsolated { games.pointer(at: games.ball.y + 0.03) }
+            }
+            RunLoop.main.add(follow, forMode: .common)
+            try? await Task.sleep(for: .seconds(5))
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("pong.png"))
+            print("GAMES-SELFTEST after 5 s: phase=\(games.phase.rawValue) score=\(games.scoreL):\(games.scoreR) ball=\(String(format: "%.2f,%.2f", games.ball.x, games.ball.y))")
+            try? await Task.sleep(for: .seconds(15))
+            print("GAMES-SELFTEST after 20 s: phase=\(games.phase.rawValue) score=\(games.scoreL):\(games.scoreR)")
+            games.receive(try! JSONEncoder().encode(GameMessage(t: .leave)), from: bot)
+            print("GAMES-SELFTEST opponent left: phase=\(games.phase.rawValue) winner=\(games.winner == me ? "me" : "other")")
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("pong-over.png"))
+            exit(0)
+        }
+    }
+
+    private func snap(_ window: NSWindow?, to url: URL) async {
+        guard let window, let content = try? await SCShareableContent.current,
+              let sc = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { print("GAMES-SELFTEST no snapshot for \(url.lastPathComponent)"); return }
+        let config = SCStreamConfiguration()
+        config.width = Int(sc.frame.width) * 2
+        config.height = Int(sc.frame.height) * 2
+        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: sc), configuration: config) else { return }
+        let rep = NSBitmapImageRep(cgImage: image)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 }
 #endif

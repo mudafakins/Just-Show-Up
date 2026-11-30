@@ -22,6 +22,9 @@ struct TeamPanel: View {
             }
         }
         .frame(width: 320)
+        // True black, whatever the Mac's appearance.
+        .background(Color.black)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -314,6 +317,16 @@ private struct Header: View {
 
                 Spacer()
 
+                Button { team.showGames() } label: {
+                    Image(systemName: "gamecontroller")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .help("Games: coin flip and ping pong")
+
                 Button { team.isShowingSoundboard.toggle() } label: {
                     Image(systemName: "music.quarternote.3")
                         .font(.system(size: 13))
@@ -405,8 +418,8 @@ private struct SoundboardCard: View {
         .frame(width: 292)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(.regularMaterial)
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                .fill(Color(white: 0.08))
+                .shadow(color: .black.opacity(0.6), radius: 12, y: 4)
         )
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.1)))
         .onExitCommand { team.isShowingSoundboard = false }
@@ -771,7 +784,7 @@ private struct MiniAvatar: View {
                 }
             }
             .frame(width: 20, height: 20)
-            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+            .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
     }
 }
 
