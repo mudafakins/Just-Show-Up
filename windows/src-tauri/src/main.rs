@@ -369,6 +369,32 @@ fn set_overlay_interactive(app: AppHandle, on: bool) {
     }
 }
 
+/// Opens the Games window (coin flip, ping pong, tennis), or brings it back.
+/// `focus` is false when a teammate's coin flip opens it: show it, don't steal focus.
+/// Async for the same reason as `open_overlay`: creating a webview on the main thread
+/// never finishes on Windows.
+#[tauri::command]
+async fn open_games(app: AppHandle, focus: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("games") {
+        let _ = window.show();
+        if focus {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        return Ok(());
+    }
+    builder(&app, "games", "games.html")
+        .title("Games")
+        .inner_size(580.0, 600.0)
+        .min_inner_size(520.0, 560.0)
+        .theme(Some(tauri::Theme::Dark))
+        .focused(focus)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Keeps the panel open while a file picker (e.g. for a profile photo) is showing.
 #[tauri::command]
 fn set_picking(app: AppHandle, on: bool) {
@@ -400,6 +426,7 @@ fn main() {
             close_overlay,
             set_overlay_interactive,
             set_picking,
+            open_games,
             quit
         ])
         .setup(|app| {
@@ -416,6 +443,7 @@ fn main() {
                 .skip_taskbar(true)
                 .always_on_top(true)
                 .visible(false)
+                .theme(Some(tauri::Theme::Dark))
                 .build()?;
 
             let quit_item = MenuItem::with_id(app, "quit", "Quit Just Show Up!", true, None::<&str>)?;
@@ -452,6 +480,14 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Closing the Games window hides it, so a game in progress keeps its place.
+            if window.label() == "games" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                return;
+            }
             if window.label() != "main" {
                 return;
             }

@@ -1,7 +1,8 @@
 import { defineConfig } from "vite";
 import { resolve } from "node:path";
 
-// Two pages: the panel (index.html) and the see-through drawing layer (overlay.html).
+// Three pages: the panel (index.html), the see-through drawing layer (overlay.html)
+// and the Games window (games.html).
 export default defineConfig({
   clearScreen: false,
   // The ringtone clips live in ../Ringtones (shared with the Mac app).
@@ -12,6 +13,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, "index.html"),
         overlay: resolve(__dirname, "overlay.html"),
+        games: resolve(__dirname, "games.html"),
       },
     },
   },

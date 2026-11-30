@@ -110,7 +110,7 @@ final class TennisGame: ObservableObject {
 
     private func placeBallWithServer() {
         let p = server == a ? posA : posB
-        ball = CourtPoint(x: p.x + 0.07, y: p.y, z: 0.32)
+        ball = CourtPoint(x: p.x + 0.06, y: p.y, z: 0.2)
         velocity = CourtPoint(x: 0, y: 0, z: 0)
     }
 

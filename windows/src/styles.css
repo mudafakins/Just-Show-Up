@@ -1,6 +1,7 @@
 :root {
-  color-scheme: light dark;
-  --bg: #24272c;
+  /* Always true black, whatever Windows' own theme. */
+  color-scheme: dark;
+  --bg: #000;
   --fg: #f2f2f4;
   --muted: #9a9ca3;
   --line: rgba(255, 255, 255, 0.1);
@@ -12,12 +13,6 @@
   --orange: #ff9500;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 13px;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f6f6f7; --fg: #1c1c1e; --muted: #6e6e73;
-    --line: rgba(0, 0, 0, 0.1); --hover: rgba(0, 0, 0, 0.05); --chip: rgba(0, 0, 0, 0.07);
-  }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); user-select: none; overflow: hidden; }
@@ -37,10 +32,12 @@ input:focus { border: 2px solid var(--accent); padding: 0 11px; }
 .dnd:hover { background: var(--hover); }
 .sboard { position: absolute; right: 40px; top: 9px; width: 26px; height: 26px; border-radius: 13px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
 .sboard:hover { background: var(--hover); }
+.games { position: absolute; right: 68px; top: 9px; width: 26px; height: 26px; border-radius: 13px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.games:hover { background: var(--hover); }
 .menu.soundboard { width: 296px; }
 .menu .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 0 10px; }
 .menu .sb-head button { width: auto; padding: 3px 10px; border-radius: 12px; background: var(--hover); font-size: 12px; }
-.menu .sb-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 260px; overflow-y: auto; padding: 2px; }
+.menu .sb-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 260px; overflow-y: auto; padding: 2px; scrollbar-gutter: stable; padding-right: 6px; }
 .menu .sb-grid button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 58px; padding: 4px; text-align: center; font-size: 10px; line-height: 1.15; background: var(--hover); border-radius: 8px; overflow: hidden; }
 .menu .sb-grid button span { font-size: 22px; line-height: 1; }
 .menu .sb-grid button { position: relative; }
@@ -126,7 +123,7 @@ input:focus { border: 2px solid var(--accent); padding: 0 11px; }
 .notice { font-size: 11px; color: var(--muted); padding: 4px 16px; }
 .error { font-size: 11px; color: var(--red); padding: 4px 16px 6px; }
 
-.menu { position: fixed; z-index: 10; min-width: 200px; padding: 5px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.menu { position: fixed; z-index: 10; min-width: 200px; padding: 5px; border-radius: 9px; background: #111; border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .menu button { display: block; width: 100%; text-align: left; padding: 5px 10px; border-radius: 5px; }
 .menu button:hover:not(:disabled) { background: var(--accent); color: white; }
 .menu button:disabled { opacity: 0.45; cursor: default; }

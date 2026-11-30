@@ -615,6 +615,7 @@ function wireRoom(lk: Room) {
       if (sounds.enabled()) playClip(id);
       return;
     }
+    if (topic === "games" && from) return receiveGame(new TextDecoder().decode(payload), from);
     if (topic !== "ink" || !from) return;
     try {
       const message = JSON.parse(new TextDecoder().decode(payload)) as InkMessage;
@@ -715,6 +716,56 @@ function sendPeopleToOverlay() {
     names: Object.fromEntries(everyone.map((t) => [t.id, t.name])),
   });
 }
+
+// ---------------------------------------------------------------- games
+
+// The Games window (games.html) runs coin flip, ping pong and tennis; this window owns
+// the call, so it passes "games" messages back and forth and says who's who.
+let gamesReady = false;
+const gamesQueue: { text: string; from: string }[] = [];
+let lastGamesContext = "";
+
+function openGames(focus: boolean) {
+  void invoke("open_games", { focus });
+}
+
+function receiveGame(text: string, from: string) {
+  if (gamesReady) return void emitTo("games", "games-message", { text, from });
+  // Someone flipped the coin: open the window for everyone in the room.
+  if (text.includes('"t":"coin"')) {
+    gamesQueue.push({ text, from });
+    openGames(false);
+  }
+}
+
+function sendGamesContext() {
+  if (!gamesReady || !S.me) return;
+  const everyone = [S.me, ...S.teammates];
+  const context = {
+    me: S.me.id,
+    inRoom: !!S.call && !S.call.connecting,
+    peers: S.call ? [...S.call.connected] : [],
+    names: Object.fromEntries(everyone.map((t) => [t.id, firstName(t.name)])),
+    colors: Object.fromEntries(everyone.map((t) => [t.id, colorOf(t.id)])),
+  };
+  const json = JSON.stringify(context);
+  if (json === lastGamesContext) return;
+  lastGamesContext = json;
+  void emitTo("games", "games-context", context);
+}
+
+void listen("games-ready", () => {
+  gamesReady = true;
+  lastGamesContext = "";
+  sendGamesContext();
+  for (const m of gamesQueue.splice(0)) void emitTo("games", "games-message", m);
+});
+void listen<{ text: string; reliable: boolean }>("games-send", (e) => {
+  void room?.localParticipant.publishData(new TextEncoder().encode(e.payload.text), {
+    reliable: e.payload.reliable,
+    topic: "games",
+  });
+});
 
 // ---------------------------------------------------------------- sharing my screen
 
@@ -902,6 +953,7 @@ let built: Phase | undefined;
 let lastHeight = 0;
 
 function render() {
+  sendGamesContext();
   if (S.phase !== built) buildSkeleton();
   if (S.phase === "team") renderTeam();
   if (S.phase === "welcome") renderWelcome();
@@ -956,7 +1008,7 @@ function buildSkeleton() {
     });
   } else {
     panelEl.innerHTML = `
-      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="games" data-action="games" title="Games: coin flip, ping pong, tennis"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.3 2.3 0 0 1-4 1L14.4 16H9.6l-1.5 1.9a2.3 2.3 0 0 1-4-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10.5v3M6.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.3" cy="13" r="1" fill="currentColor"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
       <div class="pad inline" id="name-wrap" hidden>
         <input id="name-input" placeholder="Your name" />
         <button class="btn primary" data-action="save-name">Save</button>
@@ -1208,9 +1260,6 @@ function renderTeam() {
   if (S.notice) html += `<div class="notice">${esc(S.notice)}</div>`;
   if (S.me) html += meRow(S.me);
   html += sorted.map(teammateRow).join("");
-  html += `<div class="invite" data-action="copy-code" title="Click to copy the code, then send it to a teammate">
-    <svg viewBox="0 0 24 24" width="13" height="13"><circle cx="10" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.8-3.3 3.4-5 6.5-5 1.4 0 2.7.3 3.7 1M18 13v6M15 16h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-    <span class="label">Invite teammates</span><span class="code">${S.teamCode ? esc(S.teamCode) : "…"}</span></div>`;
   if (S.error) html += `<div class="error">${esc(S.error)}</div>`;
   dyn.innerHTML = html;
 }
@@ -1330,7 +1379,7 @@ function gearMenu(anchor: HTMLElement) {
      <div class="label">App Style</div>
      <button data-action="style-tray">${check(!windowStyle())}Tray Panel</button>
      <button data-action="style-window">${check(windowStyle())}Window and Taskbar</button><hr />
-     <button data-action="copy-code">Copy Team Code</button>
+     <button data-action="copy-code">Invite Teammates: Copy Code (${S.teamCode ? esc(S.teamCode) : "…"})</button>
      <button data-action="new-code">New Team Code</button>
      <button data-action="leave-team">Leave Team</button><hr />
      ${
@@ -1398,7 +1447,10 @@ document.addEventListener("click", (event) => {
       return leaveRoom();
     case "copy-code":
       if (S.teamCode) void navigator.clipboard.writeText(S.teamCode);
-      S.notice = "Team code copied.";
+      S.notice = "Team code copied. Send it to a teammate.";
+      setTimeout(() => {
+        if (S.notice === "Team code copied. Send it to a teammate.") { S.notice = undefined; render(); }
+      }, 3000);
       return render();
     case "new-code":
       return void run((c) => c.rpc("regenerate_team_code"));
@@ -1420,6 +1472,9 @@ document.addEventListener("click", (event) => {
       S.doNotDisturb = !S.doNotDisturb;
       localStorage.setItem("dnd", S.doNotDisturb ? "1" : "0");
       return render();
+    case "games":
+      closeMenu();
+      return openGames(true);
     case "soundboard":
       return menuEl?.classList.contains("soundboard") ? closeMenu() : soundboardMenu(target);
     case "sb-fav":
