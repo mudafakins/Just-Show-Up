@@ -888,6 +888,9 @@ private struct TeammateRow: View {
         }
         .rowStyle(isHovered: isHovered && (joinableRoom != nil || isSharing))
         .animation(.easeOut(duration: 0.15), value: team.speaking.contains(teammate.id))
+        // Fade the row as one picture: fading each layer let the initials show
+        // through a teammate's photo when they're offline.
+        .compositingGroup()
         .opacity(teammate.isOnline ? 1 : 0.5)
         .onHover { isHovered = $0 }
         .onTapGesture {
