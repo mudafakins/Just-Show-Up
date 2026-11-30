@@ -197,8 +197,6 @@ private struct TeamList: View {
                 ForEach(team.sortedTeammates) { teammate in
                     TeammateRow(teammate: teammate)
                 }
-                TeamCodeRow()
-                    .padding(.top, 6)
             }
             .padding(.horizontal, 6)
             .padding(.bottom, 8)
@@ -276,7 +274,9 @@ private struct Header: View {
                         ForEach(AppStyle.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
                     }
                     Divider()
-                    Button("Copy Team Code") { team.copyTeamCode() }
+                    Button("Invite Teammates: Copy Code (\(team.teamCode ?? "…"))") {
+                        team.copyTeamCode(announce: true)
+                    }
                     Button("New Team Code") { Task { await team.regenerateCode() } }
                     Button("Leave Team") { Task { await team.leaveTeam() } }
                     Divider()

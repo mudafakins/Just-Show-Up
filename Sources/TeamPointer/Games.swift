@@ -27,6 +27,8 @@ struct GameMessage: Codable {
         case leave
         /// A player asked for a rematch.
         case again
+        // Tennis: the same ideas, its own table.
+        case tennisSeat, tennisTable, tennisBall, tennisPlayer, tennisSwing, tennisLeave, tennisAgain
     }
 
     var t: Kind
@@ -44,6 +46,11 @@ struct GameMessage: Codable {
     var vx: Double?
     var vy: Double?
     var y: Double?
+    var x: Double?
+    var bz: Double?
+    var vz: Double?
+    var server: UUID?
+    var swinging: Bool?
 }
 
 /// The size of the ping pong table, in table units (width 1).
@@ -60,7 +67,11 @@ enum Table {
 
 @MainActor
 final class GameStore: ObservableObject {
-    enum Tab: String, CaseIterable { case coin = "Coin Flip", pong = "Ping Pong" }
+    enum Tab: String, CaseIterable { case coin = "Coin Flip", pong = "Ping Pong", tennis = "Tennis" }
+    /// The tennis table, sharing this store's hooks.
+    let tennis = TennisGame()
+
+    init() { tennis.host = self }
     enum Phase: String { case lobby, serving, playing, over }
 
     @Published var tab: Tab = .coin
@@ -202,6 +213,7 @@ final class GameStore: ObservableObject {
 
     /// Someone dropped out of the room.
     func peersChanged() {
+        tennis.peersChanged()
         let peers = roomPeers()
         for id in [left, right].compactMap({ $0 }) where id != me && !peers.contains(id) {
             playerLeft(id)
@@ -217,6 +229,8 @@ final class GameStore: ObservableObject {
     func receive(_ data: Data, from user: UUID) {
         guard let m = try? JSONDecoder().decode(GameMessage.self, from: data) else { return }
         switch m.t {
+        case .tennisSeat, .tennisTable, .tennisBall, .tennisPlayer, .tennisSwing, .tennisLeave, .tennisAgain:
+            tennis.receive(m, from: user)
         case .coin:
             guard let heads = m.heads, let id = m.flip else { return }
             tab = .coin
@@ -449,12 +463,13 @@ struct GamesView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 240)
+            .frame(width: 300)
             .padding(.top, 34)
 
             switch games.tab {
             case .coin: CoinView()
             case .pong: PongView()
+            case .tennis: TennisView().environmentObject(games.tennis)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

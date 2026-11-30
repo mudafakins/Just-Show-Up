@@ -447,10 +447,17 @@ final class TeamStore: ObservableObject {
         await run { try await $0.rpc("regenerate_team_code").execute() }
     }
 
-    func copyTeamCode() {
+    func copyTeamCode(announce: Bool = false) {
         guard let teamCode else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(teamCode, forType: .string)
+        guard announce else { return }
+        let message = "Team code copied. Send it to a teammate."
+        notice = message
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if notice == message { notice = nil }
+        }
     }
 
     private func run(_ action: (SupabaseClient) async throws -> Void) async {
