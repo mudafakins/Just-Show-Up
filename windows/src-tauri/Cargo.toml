@@ -1,6 +1,6 @@
 [package]
 name = "just-show-up"
-version = "0.3.11"
+version = "0.3.12"
 description = "Just Show Up! for Windows"
 edition = "2021"
 
