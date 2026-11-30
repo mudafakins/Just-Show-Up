@@ -338,23 +338,32 @@ extension AppDelegate {
             print("GAMES-SELFTEST opponent left: phase=\(games.phase.rawValue) winner=\(games.winner == me ? "me" : "other")")
             await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("pong-over.png"))
 
-            // Tennis against a pretend player who runs to the ball and swings.
+            // Tennis against each computer level, with a pretend me who runs to the
+            // ball, swings and sometimes lobs.
             let tennis = games.tennis
             games.tab = .tennis
-            tennis.play()
-            tennis.debugAddBot(bot)
+            games.isInRoom = { false }
             let player = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
                 MainActor.assumeIsolated {
                     let b = tennis.ball
-                    tennis.pointer(at: CourtPoint(x: b.x - 0.07, y: min(b.y, -0.1), z: 0))
-                    if hypot(b.x - (tennis.posA.x + 0.07), b.y - tennis.posA.y) < 0.12 || (tennis.phase == .serving && tennis.server == me && Int.random(in: 0 ..< 50) == 0) { tennis.swing() }
+                    tennis.pointer(at: CourtPoint(x: b.x - 0.06, y: min(b.y, -0.1), z: 0))
+                    let near = hypot(b.x - (tennis.posA.x + 0.06), b.y - tennis.posA.y) < 0.13
+                    if near || (tennis.phase == .serving && tennis.server == me && Int.random(in: 0 ..< 50) == 0) {
+                        tennis.swing(lob: Int.random(in: 0 ..< 5) == 0)
+                    }
                 }
             }
             RunLoop.main.add(player, forMode: .common)
-            try? await Task.sleep(for: .seconds(4))
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis.png"))
-            try? await Task.sleep(for: .seconds(26))
-            print("GAMES-SELFTEST tennis after 30 s: phase=\(tennis.phase.rawValue) score=\(tennis.scoreA):\(tennis.scoreB)")
+            for level in ComputerLevel.allCases {
+                if tennis.isPlayer { tennis.leaveTable() }
+                tennis.playComputer(level)
+                try? await Task.sleep(for: .seconds(level == .medium ? 4 : 20))
+                if level == .medium {
+                    await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis.png"))
+                    try? await Task.sleep(for: .seconds(16))
+                }
+                print("GAMES-SELFTEST tennis vs \(level.rawValue) after 20 s: phase=\(tennis.phase.rawValue) me \(tennis.scoreA) : \(tennis.scoreB) computer")
+            }
             await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis-later.png"))
             exit(0)
         }

@@ -29,7 +29,7 @@ interface Msg {
   heads?: boolean; flip?: string; side?: string;
   left?: string; right?: string; scoreL?: number; scoreR?: number; phase?: string; winner?: string;
   bx?: number; by?: number; vx?: number; vy?: number; y?: number; x?: number; bz?: number; vz?: number;
-  server?: string; swinging?: boolean;
+  server?: string; swinging?: boolean; lob?: boolean; cx?: number; cy?: number;
 }
 function send(m: Msg, reliable: boolean) {
   if (!inRoom()) return;
@@ -333,49 +333,70 @@ function drawPong(c: CanvasRenderingContext2D, W: number, H: number) {
 }
 
 // ------------------------------------------------------------------ tennis
+// Same rules as Tennis.swift: side A referees (and runs the computer player when B
+// is the computer), side B sends where they stand and when they swing.
 
-const C = { length: 2.2, net: 1.1, netH: 0.07, service: 0.55, g: 2.4, reach: 0.17, reachH: 0.45, swing: 0.28, run: 1.5, win: 11 };
+const C = { length: 2.2, net: 1.1, netH: 0.07, service: 0.55, g: 2.4, reach: 0.2, reachH: 0.5, swing: 0.3, run: 2.1, win: 11 };
+const CPU = "c0c0c0c0-0000-4000-8000-000000000001";
+type Level = "Easy" | "Medium" | "Hard";
+const LEVELS: Record<Level, { speed: number; reaction: number; miss: number; lob: number; aim: number }> = {
+  Easy: { speed: 0.55, reaction: 0.35, miss: 0.25, lob: 0.05, aim: 0.15 },
+  Medium: { speed: 0.8, reaction: 0.2, miss: 0.12, lob: 0.2, aim: 0.28 },
+  Hard: { speed: 1, reaction: 0.1, miss: 0.05, lob: 0.35, aim: 0.4 },
+};
 type P3 = { x: number; y: number; z: number };
 const ten = {
   a: undefined as string | undefined, b: undefined as string | undefined,
-  scoreA: 0, scoreB: 0, phase: "lobby", winner: undefined as string | undefined, server: undefined as string | undefined,
-  ball: { x: 0, y: 0.2, z: 0.3 } as P3, v: { x: 0, y: 0, z: 0 } as P3,
-  posA: { x: 0.1, y: -0.15, z: 0 } as P3, posB: { x: -0.1, y: 2.35, z: 0 } as P3,
-  target: undefined as P3 | undefined, swingA: 0, swingB: 0,
+  scoreA: 0, scoreB: 0, phase: "lobby", winner: undefined as string | undefined, server: undefined as string | undefined, level: "Medium" as Level,
+  ball: { x: 0, y: 0.2, z: 0.2 } as P3, v: { x: 0, y: 0, z: 0 } as P3,
+  posA: { x: 0.1, y: -0.15, z: 0 } as P3, posB: { x: -0.1, y: 2.35, z: 0 } as P3, movedA: 0, movedB: 0,
+  target: undefined as P3 | undefined, swingA: 0, swingB: 0, lobA: false, lobB: false,
   lastHitter: undefined as string | undefined, bounces: 0, rally: 0, pointAt: 0, pointTo: undefined as string | undefined,
   receivedAt: 0, lastFromRef: 0, lastSent: 0, lastTable: 0, played: 0,
+  cpuGoal: { x: 0, y: 2.35, z: 0 } as P3, cpuNextLook: 0, cpuMiss: false, cpuDecided: -1, cpuServeAt: 0,
 };
+let chosenLevel: Level = "Medium";
 const tenRef = () => !!me() && ten.a === me();
 const tenB = () => !!me() && ten.b === me();
 const tenPlayer = () => tenRef() || tenB();
+const vsCPU = () => ten.b === CPU;
 const swinging = (start: number, now: number) => start > 0 && now - start < C.swing * 1000;
+const tenName = (id: string) => (id === CPU ? `Computer (${ten.level})` : nameFor(id));
+const tenColor = (id: string) => (id === CPU ? "#bfbfc7" : colorFor(id));
 
 function tenPlay() {
   const id = me(); if (!id || !inRoom() || tenPlayer()) return;
   if (!ten.a) { ten.a = id; send({ t: "tennisSeat", side: "A" }, true); }
-  else if (!ten.b) { ten.b = id; send({ t: "tennisSeat", side: "B" }, true); }
+  else if (!ten.b || vsCPU()) { ten.b = id; send({ t: "tennisSeat", side: "B" }, true); }
   else return;
-  tenSeats();
+  tenSeats(true);
 }
-function tenSeats() { if (tenRef() && ten.b && (ten.phase === "lobby" || ten.phase === "over")) tenStart(); renderUI(); }
+function tenPlayComputer(level: Level) {
+  const id = me(); if (!id || (ten.a && ten.a !== id) || (ten.b && !vsCPU())) return;
+  Object.assign(ten, { level, a: id, b: CPU });
+  send({ t: "tennisSeat", side: "A" }, true);
+  tenStart();
+}
+function tenSeats(newPlayer: boolean) { if (tenRef() && ten.b && (newPlayer || ten.phase === "lobby" || ten.phase === "over")) tenStart(); renderUI(); }
 function tenStart() {
   Object.assign(ten, { scoreA: 0, scoreB: 0, winner: undefined, played: 0, posA: { x: 0.1, y: -0.15, z: 0 }, posB: { x: -0.1, y: C.length + 0.15, z: 0 } });
   tenServe();
 }
 function tenServe() {
   ten.server = Math.floor(ten.played / 2) % 2 === 0 ? ten.a : ten.b;
-  Object.assign(ten, { phase: "serving", lastHitter: undefined, bounces: 0, rally: 0 });
+  Object.assign(ten, { phase: "serving", lastHitter: undefined, bounces: 0, rally: 0, cpuServeAt: ten.server === CPU ? performance.now() + 900 + Math.random() * 600 : 0 });
   tenPlaceBall(); tenTable(); renderUI();
 }
 function tenPlaceBall() { const p = ten.server === ten.a ? ten.posA : ten.posB; ten.ball = { x: p.x + 0.06, y: p.y, z: 0.2 }; ten.v = { x: 0, y: 0, z: 0 }; }
-function tenTable() { ten.lastTable = performance.now(); send({ t: "tennisTable", left: ten.a, right: ten.b, scoreL: ten.scoreA, scoreR: ten.scoreB, phase: ten.phase, winner: ten.winner, server: ten.server }, true); }
+function tenTable() { ten.lastTable = performance.now(); send({ t: "tennisTable", side: vsCPU() ? ten.level : undefined, left: ten.a, right: ten.b, scoreL: ten.scoreA, scoreR: ten.scoreB, phase: ten.phase, winner: ten.winner, server: ten.server }, true); }
 function tenLeft(id: string) {
   if (id !== ten.a && id !== ten.b) return;
   const other = id === ten.a ? ten.b : ten.a;
-  if ((ten.phase === "playing" || ten.phase === "serving") && other) { ten.winner = other; ten.phase = "over"; }
+  if ((ten.phase === "playing" || ten.phase === "serving") && other && other !== CPU) { ten.winner = other; ten.phase = "over"; }
   else if (ten.phase !== "over") ten.phase = "lobby";
   if (id === ten.a) ten.a = undefined;
   if (id === ten.b) ten.b = undefined;
+  if (!ten.a && ten.b === CPU) ten.b = undefined;
   if (!ten.a && !ten.b) Object.assign(ten, { phase: "lobby", winner: undefined, scoreA: 0, scoreB: 0 });
   if (!ten.a && ten.b) {
     ten.a = ten.b; ten.b = undefined; [ten.scoreA, ten.scoreB] = [ten.scoreB, ten.scoreA];
@@ -385,29 +406,39 @@ function tenLeft(id: string) {
   renderUI();
 }
 function tenReceive(m: Msg, user: string) {
+  const now = performance.now();
   switch (m.t) {
     case "tennisSeat":
       if (m.side === "A") {
         if (!ten.a || ten.a === user) ten.a = user;
         else if (before(user, ten.a)) { const cur = ten.a; ten.a = user; if (!ten.b) ten.b = cur; }
-        else if (!ten.b) ten.b = user;
-      } else if (!ten.b || ten.b === user) ten.b = user;
+        else if (!ten.b || vsCPU()) ten.b = user;
+      } else if (!ten.b || ten.b === user || vsCPU()) ten.b = user;
       if (ten.a === ten.b) ten.b = undefined;
-      return tenSeats();
+      return tenSeats(true);
     case "tennisTable":
-      Object.assign(ten, { a: lower(m.left), b: lower(m.right), scoreA: m.scoreL ?? 0, scoreB: m.scoreR ?? 0, winner: lower(m.winner), server: lower(m.server), phase: m.phase ?? "lobby", lastFromRef: performance.now() });
+      Object.assign(ten, { a: lower(m.left), b: lower(m.right), scoreA: m.scoreL ?? 0, scoreB: m.scoreR ?? 0, winner: lower(m.winner), server: lower(m.server), phase: m.phase ?? "lobby", lastFromRef: now });
+      if (m.side && m.side in LEVELS) ten.level = m.side as Level;
       return renderUI();
     case "tennisBall":
       if (tenRef() || m.bx == null || m.by == null || m.bz == null) return;
-      Object.assign(ten, { ball: { x: m.bx, y: m.by, z: m.bz }, v: { x: m.vx ?? 0, y: m.vy ?? 0, z: m.vz ?? 0 }, receivedAt: performance.now(), lastFromRef: performance.now() });
-      if (m.x != null && m.y != null) ten.posA = { x: m.x, y: m.y, z: 0 };
-      if (m.swinging && !swinging(ten.swingA, performance.now())) ten.swingA = performance.now();
+      Object.assign(ten, { ball: { x: m.bx, y: m.by, z: m.bz }, v: { x: m.vx ?? 0, y: m.vy ?? 0, z: m.vz ?? 0 }, receivedAt: now, lastFromRef: now });
+      if (m.x != null && m.y != null) { if (Math.hypot(m.x - ten.posA.x, m.y - ten.posA.y) > 0.002) ten.movedA = now; ten.posA = { x: m.x, y: m.y, z: 0 }; }
+      if (vsCPU() && m.cx != null && m.cy != null) {
+        if (Math.hypot(m.cx - ten.posB.x, m.cy - ten.posB.y) > 0.002) ten.movedB = now;
+        ten.posB = { x: m.cx, y: m.cy, z: 0 };
+        if (m.lob && !swinging(ten.swingB, now)) ten.swingB = now;
+      }
+      if (m.swinging && !swinging(ten.swingA, now)) ten.swingA = now;
       return;
-    case "tennisPlayer": if (user === ten.b && m.x != null && m.y != null) ten.posB = { x: m.x, y: m.y, z: 0 }; return;
+    case "tennisPlayer":
+      if (user !== ten.b || m.x == null || m.y == null) return;
+      if (Math.hypot(m.x - ten.posB.x, m.y - ten.posB.y) > 0.002) ten.movedB = now;
+      ten.posB = { x: m.x, y: m.y, z: 0 }; return;
     case "tennisSwing":
       if (user !== ten.b) return;
       if (m.x != null && m.y != null) ten.posB = { x: m.x, y: m.y, z: 0 };
-      ten.swingB = performance.now(); return;
+      ten.swingB = now; ten.lobB = !!m.lob; return;
     case "tennisLeave": return tenLeft(user);
     case "tennisAgain": if (tenRef() && ten.phase === "over") tenStart(); return;
   }
@@ -417,31 +448,66 @@ function tenPointer(p: P3) {
   const y = tenRef() ? Math.min(Math.max(p.y, -0.4), C.net - 0.12) : Math.min(Math.max(p.y, C.net + 0.12), C.length + 0.4);
   ten.target = { x: Math.min(Math.max(p.x, -0.8), 0.8), y, z: 0 };
 }
-function tenSwing() {
+function tenSwing(lob: boolean) {
   if (!tenPlayer() || (ten.phase !== "serving" && ten.phase !== "playing")) return;
   const now = performance.now();
-  if (tenRef()) { if (!swinging(ten.swingA, now)) ten.swingA = now; }
-  else if (!swinging(ten.swingB, now)) { ten.swingB = now; send({ t: "tennisSwing", x: ten.posB.x, y: ten.posB.y }, true); }
+  if (tenRef()) { if (!swinging(ten.swingA, now)) { ten.swingA = now; ten.lobA = lob; } }
+  else if (!swinging(ten.swingB, now)) { ten.swingB = now; ten.lobB = lob; send({ t: "tennisSwing", x: ten.posB.x, y: ten.posB.y, lob }, true); }
 }
-function tenHit(by: string, ty: number, serve: boolean, angle = 0) {
-  const from = ten.ball;
-  const tx = serve ? -from.x * 0.5 + (Math.random() - 0.5) * 0.16 : Math.max(-0.46, Math.min(0.46, from.x * 0.3 + angle + (Math.random() - 0.5) * 0.1));
+function runTo(p: P3, goal: P3, speed: number, dt: number) {
+  const dx = goal.x - p.x, dy = goal.y - p.y, d = Math.hypot(dx, dy);
+  if (d <= 0.004) return false;
+  const s = Math.min(d, speed * dt); p.x += (dx / d) * s; p.y += (dy / d) * s; return true;
+}
+function tenHit(by: string, lob: boolean, serve: boolean, angle = 0, aimX?: number) {
+  const from = ten.ball, towardB = by === ten.a;
+  let ty: number, time: number;
+  if (serve) { ty = towardB ? C.net + C.service : C.net - C.service; time = 0.95; }
+  else if (lob) { ty = towardB ? C.length - 0.18 : 0.18; time = Math.max(1.2, 1.6 * Math.pow(0.98, ten.rally)); }
+  else { ty = towardB ? C.length - 0.35 : 0.35; time = Math.max(0.48, 0.95 * Math.pow(0.95, ten.rally)); }
+  const tx = serve ? -from.x * 0.5 + (Math.random() - 0.5) * 0.16
+    : aimX != null ? Math.max(-0.46, Math.min(0.46, aimX))
+    : Math.max(-0.46, Math.min(0.46, from.x * 0.3 + angle + (Math.random() - 0.5) * 0.1));
   ten.rally++;
-  const time = Math.max(0.62, 1.05 * Math.pow(0.96, ten.rally)), z0 = Math.max(from.z, 0.12);
+  const z0 = Math.max(from.z, 0.12);
   ten.v = { x: (tx - from.x) / time, y: (ty - from.y) / time, z: (0.5 * C.g * time * time - z0) / time };
   ten.ball.z = z0; ten.lastHitter = by; ten.bounces = 0; blip();
 }
 function tenEnd(winner?: string) { if (!ten.pointAt) { ten.pointTo = winner; ten.pointAt = performance.now() + 800; } }
+function cpuStep(dt: number, now: number) {
+  const L = LEVELS[ten.level];
+  const coming = ten.phase === "playing" && !!ten.lastHitter && ten.lastHitter !== CPU;
+  if (now >= ten.cpuNextLook) {
+    ten.cpuNextLook = now + L.reaction * 1000;
+    if (coming && ten.v.y > 0.01) {
+      const depth = Math.max(C.net + 0.35, Math.min(C.length + 0.25, ten.ball.y + ten.v.y * 0.9));
+      const t = Math.max(0, (depth - ten.ball.y) / ten.v.y);
+      const x = ten.ball.x + ten.v.x * t + (Math.random() - 0.5) * 0.1 * (1.2 - L.speed);
+      ten.cpuGoal = { x: x - 0.06, y: depth, z: 0 };
+    } else ten.cpuGoal = { x: 0, y: C.length + 0.15, z: 0 };
+  }
+  if (runTo(ten.posB, ten.cpuGoal, C.run * L.speed, dt)) ten.movedB = now;
+  if (ten.phase === "serving" && ten.server === CPU && ten.cpuServeAt && now >= ten.cpuServeAt) { ten.cpuServeAt = 0; ten.swingB = now; ten.lobB = false; }
+  if (!coming || swinging(ten.swingB, now)) return;
+  if (ten.cpuDecided !== ten.rally) { ten.cpuDecided = ten.rally; ten.cpuMiss = Math.random() < L.miss; }
+  if (ten.cpuMiss) return;
+  if (Math.hypot(ten.ball.x - (ten.posB.x + 0.06), ten.ball.y - ten.posB.y) < C.reach * 0.75 && ten.ball.z < C.reachH) {
+    ten.swingB = now;
+    const nearNet = ten.posA.y > C.net - 0.5;
+    ten.lobB = Math.random() < (nearNet ? L.lob * 2 : L.lob * 0.3);
+  }
+}
 function tenStep(dt: number, now: number) {
   if (ten.target && tenPlayer()) {
-    const p = tenRef() ? ten.posA : ten.posB, dx = ten.target.x - p.x, dy = ten.target.y - p.y, d = Math.hypot(dx, dy), s = Math.min(d, C.run * dt);
-    if (d > 0.0001) { p.x += (dx / d) * s; p.y += (dy / d) * s; }
+    const p = tenRef() ? ten.posA : ten.posB;
+    if (runTo(p, ten.target, C.run, dt)) { if (tenRef()) ten.movedA = now; else ten.movedB = now; }
   }
   if (tenRef()) {
+    if (vsCPU()) cpuStep(dt, now);
     if (ten.phase === "serving") {
       tenPlaceBall();
       const swung = ten.server === ten.a ? swinging(ten.swingA, now) : swinging(ten.swingB, now);
-      if (swung && ten.server) { tenHit(ten.server, ten.server === ten.a ? C.net + C.service : C.net - C.service, true); ten.phase = "playing"; tenTable(); }
+      if (swung && ten.server) { tenHit(ten.server, false, true); ten.phase = "playing"; tenTable(); renderUI(); }
     } else if (ten.phase === "playing") {
       if (ten.pointAt) {
         if (now >= ten.pointAt) {
@@ -462,19 +528,21 @@ function tenStep(dt: number, now: number) {
           if (ten.bounces === 1 && !(inside && onReceiver)) tenEnd(receiver);
           else if (ten.bounces >= 2) tenEnd(hitter);
         } else if (ten.bounces >= 1 && (b.y < -1 || b.y > C.length + 1 || Math.abs(b.x) > 1.4)) tenEnd(hitter);
-        for (const [id, pos, start] of [[ten.a, ten.posA, ten.swingA], [ten.b, ten.posB, ten.swingB]] as [string | undefined, P3, number][]) {
+        for (const [id, pos, start, lob] of [[ten.a, ten.posA, ten.swingA, ten.lobA], [ten.b, ten.posB, ten.swingB, ten.lobB]] as [string | undefined, P3, number, boolean][]) {
           if (!id || !swinging(start, now) || ten.lastHitter === id || ten.pointAt) continue;
-          const dx = b.x - (pos.x + 0.07), dy = b.y - pos.y;
+          const dx = b.x - (pos.x + 0.06), dy = b.y - pos.y;
           if (Math.hypot(dx, dy) < C.reach && b.z < C.reachH) {
             const timing = (now - start) / (C.swing * 1000) - 0.5;
-            tenHit(id, id === ten.a ? C.length - 0.35 : 0.35, false, timing * 0.9 - dx * 1.5);
+            const aimX = id === CPU ? (ten.posA.x > 0 ? -1 : 1) * LEVELS[ten.level].aim + (Math.random() - 0.5) * 0.2 : undefined;
+            tenHit(id, lob, false, timing * 0.9 - dx * 1.5, aimX);
           }
         }
       }
     }
     if (now - ten.lastSent > 1000 / 30) {
       ten.lastSent = now;
-      send({ t: "tennisBall", bx: ten.ball.x, by: ten.ball.y, bz: ten.ball.z, vx: ten.v.x, vy: ten.v.y, vz: ten.v.z, x: ten.posA.x, y: ten.posA.y, swinging: swinging(ten.swingA, now) }, false);
+      send({ t: "tennisBall", bx: ten.ball.x, by: ten.ball.y, bz: ten.ball.z, vx: ten.v.x, vy: ten.v.y, vz: ten.v.z, x: ten.posA.x, y: ten.posA.y, swinging: swinging(ten.swingA, now),
+        ...(vsCPU() ? { cx: ten.posB.x, cy: ten.posB.y, lob: swinging(ten.swingB, now) } : {}) }, false);
     }
     if (now - ten.lastTable > 1000) tenTable();
   } else {
@@ -489,8 +557,9 @@ function tenBallNow(now: number): P3 {
 }
 
 /** A simple perspective from behind the near baseline (B sees the court turned round). */
+const PW = 256, PH = 190;
 function projection(W: number, H: number, flipped: boolean) {
-  const c = 1.6, nearY = H * 0.92, farY = H * 0.16;
+  const c = 1.6, nearY = H * 0.95, farY = H * 0.2;
   const k = (nearY - farY) / (1 / (c - 0.45) - 1 / (C.length + 0.45 + c));
   const horizon = nearY - k / (c - 0.45), widthPx = W * 0.62;
   const fy = (y: number) => (flipped ? C.length - y : y);
@@ -503,45 +572,93 @@ function projection(W: number, H: number, flipped: boolean) {
     },
   };
 }
+
+// Original pixel art: a 12 × 14 player (h hair, s skin, b shirt, d shirt shade, w shorts, k shoes).
+const STAND = ["....hhhh....", "...hhhhhh...", "...hssssh...", "....ssss....", "...bbbbbb...", "..bbbbbbbb..", "..sbbddbbs..",
+  "..sbbbbbbs..", "...bbbbbb...", "...wwwwww...", "...ww..ww...", "...ss..ss...", "...ss..ss...", "...kk..kk..."];
+const RUN_A = [...STAND.slice(0, 10), "..ww....ww..", "..ss....ss..", ".ss......ss.", ".kk......kk."];
+const RUN_B = [...STAND.slice(0, 10), "....wwww....", "....s..s....", "....s..s....", "....kk.kk..."];
+const DIGITS: Record<string, string[]> = {
+  "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"],
+  "3": ["###", "..#", ".##", "..#", "###"], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "###", "..#", "###"],
+  "6": ["###", "#..", "###", "#.#", "###"], "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "###"],
+};
+const pixelCanvas = document.createElement("canvas");
+pixelCanvas.width = PW; pixelCanvas.height = PH;
+const pc = pixelCanvas.getContext("2d")!;
+function shade(hex: string, k: number) {
+  const n = parseInt(hex.replace("#", "").slice(0, 6), 16);
+  return `rgb(${Math.round(((n >> 16) & 255) * k)},${Math.round(((n >> 8) & 255) * k)},${Math.round((n & 255) * k)})`;
+}
+
 function drawTennis(g: CanvasRenderingContext2D, W: number, H: number) {
-  const now = performance.now(), proj = projection(W, H, tenB());
-  g.fillStyle = "rgb(13,23,18)"; roundRect(g, 0, 0, W, H, 12); g.fill();
-  const poly = (pts: [number, number][], fill: string) => { g.beginPath(); pts.forEach(([x, y], i) => { const q = proj.point({ x, y, z: 0 }); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }); g.closePath(); g.fillStyle = fill; g.fill(); };
-  poly([[-0.85, -0.45], [0.85, -0.45], [0.85, C.length + 0.45], [-0.85, C.length + 0.45]], "rgb(31,77,51)");
-  poly([[-0.5, 0], [0.5, 0], [0.5, C.length], [-0.5, C.length]], "rgb(41,122,77)");
-  g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 1.6;
-  const line = (a: [number, number], b: [number, number]) => { const p = proj.point({ x: a[0], y: a[1], z: 0 }), q = proj.point({ x: b[0], y: b[1], z: 0 }); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); };
-  line([-0.5, 0], [0.5, 0]); line([0.5, 0], [0.5, C.length]); line([0.5, C.length], [-0.5, C.length]); line([-0.5, C.length], [-0.5, 0]);
-  for (const y of [C.net - C.service, C.net + C.service]) line([-0.5, y], [0.5, y]);
-  line([0, C.net - C.service], [0, C.net + C.service]); line([0, 0], [0, 0.04]); line([0, C.length], [0, C.length - 0.04]);
+  const now = performance.now(), proj = projection(PW, PH, tenB());
+  const px = (x: number, y: number, w: number, h: number, c: string) => { pc.fillStyle = c; pc.fillRect(Math.round(x), Math.round(y), w, h); };
+  const gp = (x: number, y: number) => proj.point({ x, y, z: 0 });
+  const poly = (pts: [number, number][], c: string) => {
+    pc.beginPath(); pts.forEach(([x, y], i) => { const q = gp(x, y); i ? pc.lineTo(Math.round(q.x), Math.round(q.y)) : pc.moveTo(Math.round(q.x), Math.round(q.y)); });
+    pc.closePath(); pc.fillStyle = c; pc.fill();
+  };
+  const line = (a: { x: number; y: number }, b: { x: number; y: number }, c: string) => {
+    let x0 = Math.round(a.x), y0 = Math.round(a.y); const x1 = Math.round(b.x), y1 = Math.round(b.y);
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy; pc.fillStyle = c;
+    for (;;) { pc.fillRect(x0, y0, 1, 1); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; } }
+  };
+  px(0, 0, PW, PH, "rgb(10,16,13)");
+  const crowdBottom = Math.round(gp(0, tenB() ? -0.45 : C.length + 0.45).y) - 2;
+  for (let row = 0; row < crowdBottom; row += 4) for (let col = ((row / 4) % 2) * 3; col < PW; col += 6) px(col, row, 2, 2, "rgb(30,38,52)");
+  poly([[-0.85, -0.45], [0.85, -0.45], [0.85, C.length + 0.45], [-0.85, C.length + 0.45]], "rgb(150,82,46)");
+  poly([[-0.5, 0], [0.5, 0], [0.5, C.length], [-0.5, C.length]], "rgb(46,140,74)");
+  const white = "rgb(240,240,235)";
+  for (const [p, q] of [[[-0.5, 0], [0.5, 0]], [[0.5, 0], [0.5, C.length]], [[0.5, C.length], [-0.5, C.length]], [[-0.5, C.length], [-0.5, 0]],
+    [[-0.5, C.net - C.service], [0.5, C.net - C.service]], [[-0.5, C.net + C.service], [0.5, C.net + C.service]],
+    [[0, C.net - C.service], [0, C.net + C.service]], [[0, 0], [0, 0.05]], [[0, C.length], [0, C.length - 0.05]]] as [number, number][][]) line(gp(p[0], p[1]), gp(q[0], q[1]), white);
   const b = tenBallNow(now), ballFar = tenB() ? b.y < C.net : b.y > C.net;
+  const drawBall = () => {
+    if (ten.phase !== "serving" && ten.phase !== "playing") return;
+    const size = proj.scale(b.y) > 0.75 ? 3 : 2, sh = gp(b.x, b.y), c = proj.point(b);
+    px(Math.floor(sh.x) - Math.floor(size / 2) - 1, Math.floor(sh.y), size + 2, 1, "rgb(20,60,34)");
+    px(Math.floor(c.x) - Math.floor(size / 2), Math.floor(c.y) - size, size, size, "rgb(226,248,92)");
+  };
   const far: [string | undefined, P3] = tenB() ? [ten.a, ten.posA] : [ten.b, ten.posB];
   const near: [string | undefined, P3] = tenB() ? [ten.b, ten.posB] : [ten.a, ten.posA];
-  if (far[0]) drawPlayer(g, proj, far[0], far[1], now);
-  if (ballFar) drawBall(g, proj, b);
-  const nl = proj.point({ x: -0.6, y: C.net, z: 0 }), nr = proj.point({ x: 0.6, y: C.net, z: 0 }), tl = proj.point({ x: -0.6, y: C.net, z: C.netH }), tr = proj.point({ x: 0.6, y: C.net, z: C.netH });
-  g.fillStyle = "rgba(0,0,0,0.45)"; g.beginPath(); g.moveTo(nl.x, nl.y); g.lineTo(nr.x, nr.y); g.lineTo(tr.x, tr.y); g.lineTo(tl.x, tl.y); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(tl.x, tl.y); g.lineTo(tr.x, tr.y); g.stroke();
-  if (!ballFar) drawBall(g, proj, b);
-  if (near[0]) drawPlayer(g, proj, near[0], near[1], now);
+  if (far[0]) drawPlayer(proj, far[0], far[1], now, px);
+  if (ballFar) drawBall();
+  const nl = gp(-0.6, C.net), nr = gp(0.6, C.net), top = Math.round(proj.point({ x: -0.6, y: C.net, z: C.netH }).y);
+  const netHeight = Math.max(4, Math.round(nl.y) - top);
+  for (let x = Math.floor(nl.x); x <= Math.floor(nr.x); x++) for (let y = top; y < top + netHeight; y++) if ((x + y) % 2 === 0) px(x, y, 1, 1, "rgb(20,24,22)");
+  px(Math.floor(nl.x), top - 1, Math.floor(nr.x - nl.x) + 1, 2, white);
+  px(Math.floor(nl.x) - 1, top - 2, 2, netHeight + 2, "rgb(90,90,96)"); px(Math.floor(nr.x), top - 2, 2, netHeight + 2, "rgb(90,90,96)");
+  if (!ballFar) drawBall();
+  if (near[0]) drawPlayer(proj, near[0], near[1], now, px);
+  const [left, right] = tenB() ? [ten.scoreB, ten.scoreA] : [ten.scoreA, ten.scoreB];
+  const number = (s: string, x: number) => [...s].forEach((ch, i) => DIGITS[ch]?.forEach((row, r) => [...row].forEach((cell, k) => cell === "#" && px(x + i * 8 + k * 2, 6 + r * 2, 2, 2, "#fff"))));
+  number(String(left).padStart(2, "0"), 8);
+  number(String(right).padStart(2, "0"), PW - 8 - 14);
+  // Show the small picture with big square pixels.
+  g.imageSmoothingEnabled = false;
+  g.save(); roundRect(g, 0, 0, W, H, 10); g.clip(); g.drawImage(pixelCanvas, 0, 0, W, H); g.restore();
 }
-function drawBall(g: CanvasRenderingContext2D, proj: ReturnType<typeof projection>, b: P3) {
-  if (ten.phase !== "serving" && ten.phase !== "playing") return;
-  const s = proj.scale(b.y), sh = proj.point({ ...b, z: 0 }), c = proj.point(b);
-  g.fillStyle = "rgba(0,0,0,0.35)"; g.beginPath(); g.ellipse(sh.x, sh.y, 6 * s, 2.5 * s, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "rgb(224,247,89)"; g.beginPath(); g.arc(c.x, c.y, 5 * s, 0, Math.PI * 2); g.fill();
-}
-function drawPlayer(g: CanvasRenderingContext2D, proj: ReturnType<typeof projection>, id: string, pos: P3, now: number) {
-  const s = proj.scale(pos.y), f = proj.point(pos);
-  g.fillStyle = "rgba(0,0,0,0.35)"; g.beginPath(); g.ellipse(f.x, f.y, 11 * s, 3 * s, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = colorFor(id); roundRect(g, f.x - 6 * s, f.y - 30 * s, 12 * s, 26 * s, 6 * s); g.fill();
-  g.fillStyle = "rgb(235,235,235)"; g.beginPath(); g.arc(f.x, f.y - 36.5 * s, 5.5 * s, 0, Math.PI * 2); g.fill();
-  const side = proj.point({ x: pos.x + 0.07, y: pos.y, z: 0 }).x > f.x ? 1 : -1;
-  const swing = id === ten.a ? swinging(ten.swingA, now) : swinging(ten.swingB, now);
-  const arm = { x: f.x + side * 6 * s, y: f.y - 22 * s }, ang = swing ? -0.2 : -1.1;
-  const tip = { x: arm.x + side * Math.cos(ang) * 16 * s, y: arm.y + Math.sin(ang) * 16 * s };
-  g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 2 * s; g.beginPath(); g.moveTo(arm.x, arm.y); g.lineTo(tip.x, tip.y); g.stroke();
-  g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 1.6 * s; g.beginPath(); g.ellipse(tip.x, tip.y, 5 * s, 6 * s, 0, 0, Math.PI * 2); g.stroke();
+function drawPlayer(proj: ReturnType<typeof projection>, id: string, pos: P3, now: number, px: (x: number, y: number, w: number, h: number, c: string) => void) {
+  const scale = proj.scale(pos.y) > 0.75 ? 2 : 1, feet = proj.point(pos), shirt = tenColor(id);
+  const palette: Record<string, string> = { h: "rgb(64,41,26)", s: "rgb(242,194,153)", b: shade(shirt, 1), d: shade(shirt, 0.7), w: "rgb(242,242,242)", k: "rgb(38,38,46)" };
+  const moved = id === ten.a ? ten.movedA : ten.movedB;
+  const frame = now - moved < 120 ? (Math.floor(now / 125) % 2 === 0 ? RUN_A : RUN_B) : STAND;
+  const w = 12 * scale, h = 14 * scale, x0 = Math.round(feet.x) - w / 2, y0 = Math.round(feet.y) - h;
+  px(x0 + scale, Math.floor(feet.y), w - 2 * scale, Math.max(1, scale), "rgb(16,52,28)");
+  frame.forEach((row, r) => [...row].forEach((cell, k) => palette[cell] && px(x0 + k * scale, y0 + r * scale, scale, scale, palette[cell])));
+  const side = proj.point({ x: pos.x + 0.06, y: pos.y, z: 0 }).x >= feet.x ? 1 : -1;
+  const hand = { x: x0 + (side > 0 ? 10 : 1) * scale, y: y0 + 7 * scale };
+  const start = id === ten.a ? ten.swingA : ten.swingB;
+  let head: { x: number; y: number };
+  if (swinging(start, now)) {
+    const p = (now - start) / (C.swing * 1000);
+    head = p < 0.3 ? { x: hand.x + side * scale, y: hand.y - 6 * scale } : p < 0.6 ? { x: hand.x + side * 5 * scale, y: hand.y - scale } : { x: hand.x - side * 9 * scale, y: hand.y - 3 * scale };
+  } else head = { x: hand.x + side * 3 * scale, y: hand.y - 4 * scale };
+  const white = "rgb(245,245,245)";
+  for (let i = 0; i <= 4; i++) px(hand.x + Math.trunc(((head.x - hand.x) * i) / 6), hand.y + Math.trunc(((head.y - hand.y) * i) / 6), scale, scale, white);
+  for (const [dx, dy] of [[0, -2], [1, -2], [-1, -1], [2, -1], [-1, 0], [2, 0], [-1, 1], [2, 1], [0, 2], [1, 2]]) px(head.x + dx * scale, head.y + dy * scale, scale, scale, white);
 }
 
 // ------------------------------------------------------------------ page
@@ -557,7 +674,7 @@ const canvas = document.getElementById("stage") as HTMLCanvasElement;
 const g2 = canvas.getContext("2d")!;
 
 function seatName(id: string | undefined, leading: boolean) {
-  const text = id ? `<i style="background:${colorFor(id)}"></i>${esc(nameFor(id))}` : `<span class="empty">Empty seat</span>`;
+  const text = id ? `<i style="background:${tenColor(id)}"></i>${esc(tenName(id))}` : `<span class="empty">Empty seat</span>`;
   return `<div class="seat ${leading ? "l" : "r"}">${text}</div>`;
 }
 function renderUI() {
@@ -572,17 +689,25 @@ function renderUI() {
     const st = isPong ? { l: pong.left, r: pong.right, sl: pong.scoreL, sr: pong.scoreR, phase: pong.phase, winner: pong.winner, player: pongPlayer() }
       : tenB() ? { l: ten.b, r: ten.a, sl: ten.scoreB, sr: ten.scoreA, phase: ten.phase, winner: ten.winner, player: true }
       : { l: ten.a, r: ten.b, sl: ten.scoreA, sr: ten.scoreB, phase: ten.phase, winner: ten.winner, player: tenPlayer() };
-    top = `<div class="score">${seatName(st.l, true)}<b>${st.sl}&nbsp;&nbsp;:&nbsp;&nbsp;${st.sr}</b>${seatName(st.r, false)}</div>`;
+    top = isPong
+      ? `<div class="score">${seatName(st.l, true)}<b>${st.sl}&nbsp;&nbsp;:&nbsp;&nbsp;${st.sr}</b>${seatName(st.r, false)}</div>`
+      : `<div class="score">${seatName(st.l, true)}${seatName(st.r, false)}</div>`;
     const full = !!(st.l && st.r);
-    if (!inRoom()) overlay = `Join a room to play ${isPong ? "ping pong" : "tennis"} with your teammates.`;
+    if (!inRoom() && (isPong || !tenPlayer())) overlay = isPong ? "Join a room to play ping pong with your teammates." : "Play the computer, or join a room to play a teammate.";
     else if (st.phase === "over" && st.winner) overlay = st.winner === me() ? `You win! ${isPong ? "🏓" : "🎾"}` : `${esc(nameFor(st.winner))} wins!`;
-    else if (!full) overlay = st.player ? "Waiting for someone to join…" : `Two players needed. Click Play to take a ${isPong ? "paddle" : "side"}.`;
+    else if (!full) overlay = st.player ? "Waiting for someone to join…" : isPong ? "Two players needed. Click Play to take a paddle." : "Click Play, or play the computer.";
     else if (!isPong && ten.phase === "serving" && ten.server === me()) overlay = "Your serve: click to serve";
     if (st.player) {
       bottom = `${st.phase === "over" && full ? `<button class="pill primary" data-act="again">Play again</button>` : ""}<button class="pill" data-act="leave">${isPong ? "Leave table" : "Leave court"}</button>
-        <span class="hint">${isPong ? `Move your mouse up and down over the table. First to ${T.win}.` : `Move with the mouse, click to swing. First to ${C.win}.`}</span>`;
-    } else if (inRoom()) {
-      bottom = `${!full ? `<button class="pill primary" data-act="play">Play</button>` : ""}<span class="hint">${full ? "Watching" : "Anyone else in the room can watch."}</span>`;
+        <span class="hint">${isPong ? `Move your mouse up and down over the table. First to ${T.win}.` : `Click: shot · Right click or Shift-click: lob · First to ${C.win}`}</span>`;
+    } else if (isPong) {
+      if (inRoom()) bottom = `${!full ? `<button class="pill primary" data-act="play">Play</button>` : ""}<span class="hint">${full ? "Watching" : "Anyone else in the room can watch."}</span>`;
+    } else {
+      const canPlay = inRoom() && (!ten.a || !ten.b || vsCPU());
+      const levels = (["Easy", "Medium", "Hard"] as Level[]).map((l) => `<button data-level="${l}" class="${chosenLevel === l ? "on" : ""}">${l}</button>`).join("");
+      bottom = `${canPlay ? `<button class="pill primary" data-act="play">Play</button>` : ""}${!ten.a && !ten.b
+        ? `<div class="levels">${levels}</div><button class="pill ${inRoom() ? "" : "primary"}" data-act="cpu">Play vs Computer</button>`
+        : full ? `<span class="hint">Watching</span>` : ""}`;
     }
   }
   ui.innerHTML = `<div class="tabs">${tabs}</div><div class="top">${top}</div>
@@ -614,15 +739,17 @@ setInterval(() => {
 }, 1000 / 60);
 
 ui.addEventListener("click", (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-level]");
   if (!el) return;
+  if (el.dataset.level) { chosenLevel = el.dataset.level as Level; return renderUI(); }
+  if (el.dataset.act === "cpu") { tenPlayComputer(chosenLevel); return renderUI(); }
   if (el.dataset.tab) { tab = el.dataset.tab as typeof tab; return renderUI(); }
   const act = el.dataset.act, isPong = tab === "pong";
   if (act === "flip") flipCoin();
   else if (act === "play") isPong ? pongPlay() : tenPlay();
   else if (act === "leave") {
     const id = me()!;
-    if (isPong) { send({ t: "leave" }, true); pongLeft(id); } else { send({ t: "tennisLeave" }, true); tenLeft(id); }
+    if (isPong) { send({ t: "leave" }, true); pongLeft(id); } else { send({ t: "tennisLeave" }, true); if (vsCPU()) ten.b = undefined; tenLeft(id); }
   } else if (act === "again") {
     if (isPong) { if (pongRef()) pongStart(); else send({ t: "again" }, true); }
     else { if (tenRef()) tenStart(); else send({ t: "tennisAgain" }, true); }
@@ -634,9 +761,11 @@ canvas.addEventListener("mousemove", (e) => {
   if (tab === "pong") {
     const clamped = Math.min(Math.max(y / r.width, T.paddleH / 2), T.height - T.paddleH / 2);
     if (pongRef()) pong.pl = clamped; else if (pongRight()) pong.pr = clamped;
-  } else if (tab === "tennis") tenPointer(projection(r.width, r.height, tenB()).ground(x, y));
+  } else if (tab === "tennis") tenPointer(projection(PW, PH, tenB()).ground((x / r.width) * PW, (y / r.height) * PH));
 });
-canvas.addEventListener("mousedown", () => { if (tab === "tennis") tenSwing(); });
+canvas.addEventListener("mousedown", (e) => { if (tab === "tennis") tenSwing(e.button === 2 || e.shiftKey); });
+// Right click is a lob, not a menu.
+canvas.addEventListener("contextmenu", (e) => { if (tab === "tennis") e.preventDefault(); });
 document.addEventListener("keydown", (e) => { if (e.code === "Space" && tab === "coin") { e.preventDefault(); flipCoin(); } });
 
 function receive(text: string, from: string) {
@@ -653,10 +782,11 @@ function receive(text: string, from: string) {
 
 function peersChanged() {
   for (const id of [pong.left, pong.right]) if (id && id !== ctx.me && !ctx.peers.includes(id)) pongLeft(id);
-  for (const id of [ten.a, ten.b]) if (id && id !== ctx.me && !ctx.peers.includes(id)) tenLeft(id);
+  for (const id of [ten.a, ten.b]) if (id && id !== ctx.me && id !== CPU && !ctx.peers.includes(id)) tenLeft(id);
   if (!ctx.inRoom) {
     Object.assign(pong, { left: undefined, right: undefined, phase: "lobby", winner: undefined });
-    Object.assign(ten, { a: undefined, b: undefined, phase: "lobby", winner: undefined });
+    // Out of a room, only my game against the computer carries on.
+    if (!(ten.a === ctx.me && vsCPU())) Object.assign(ten, { a: undefined, b: undefined, phase: "lobby", winner: undefined });
   }
 }
 
@@ -676,14 +806,5 @@ if (location.search.includes("demo")) {
   setInterval(() => {
     if (pong.left === "me" && !pong.right) { pong.right = "bot"; pongSeats(); }
     if (pong.right === "bot") pong.pr += Math.max(-0.012, Math.min(0.012, pong.ball.y + Math.sin(performance.now() / 770) * 0.06 - pong.pr));
-    if (ten.a === "me" && !ten.b) { ten.b = "bot"; tenSeats(); }
-    if (ten.b === "bot") {
-      const goal = { x: ten.ball.x - 0.07, y: Math.max(C.net + 0.3, Math.min(ten.ball.y, C.length + 0.2)) };
-      const dx = goal.x - ten.posB.x, dy = goal.y - ten.posB.y, d = Math.hypot(dx, dy), st = Math.min(d, C.run / 30);
-      if (d > 0.001) { ten.posB.x += (dx / d) * st; ten.posB.y += (dy / d) * st; }
-      const now = performance.now();
-      const near = Math.hypot(ten.ball.x - (ten.posB.x + 0.07), ten.ball.y - ten.posB.y) < 0.12;
-      if ((near || (ten.phase === "serving" && ten.server === "bot" && Math.random() < 0.03)) && !swinging(ten.swingB, now)) ten.swingB = now;
-    }
   }, 1000 / 30);
 }

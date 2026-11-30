@@ -51,6 +51,11 @@ struct GameMessage: Codable {
     var vz: Double?
     var server: UUID?
     var swinging: Bool?
+    /// Tennis: the swing is a lob.
+    var lob: Bool?
+    /// Tennis: where the computer player stands (sent by the referee).
+    var cx: Double?
+    var cy: Double?
 }
 
 /// The size of the ping pong table, in table units (width 1).
@@ -445,6 +450,12 @@ final class GamesWindow {
             w.backgroundColor = .black
             w.appearance = NSAppearance(named: .darkAqua)
             w.contentView = NSHostingView(rootView: GamesView().environmentObject(games))
+            // Tennis: a right click on the court is a lob.
+            NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak games] event in
+                guard let games, event.window === w, games.tab == .tennis, games.tennis.isPlayer else { return event }
+                games.tennis.swing(lob: true)
+                return nil
+            }
             w.setFrameAutosaveName("GamesWindow")
             if !w.setFrameUsingName("GamesWindow") { w.center() }
             // Room for the coin toss (older saved sizes were shorter).
