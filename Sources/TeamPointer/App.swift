@@ -78,6 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.behavior = .transient
         popover.delegate = self
         popover.animates = true
+        // No arrow: just the rounded panel under the menu bar. (macOS has no public
+        // switch for this; the key is checked so a future macOS without it is harmless.)
+        if popover.responds(to: NSSelectorFromString("setShouldHideAnchor:")) {
+            popover.setValue(true, forKey: "shouldHideAnchor")
+        }
         applyStyle(showWindow: true)
 
         // Switch style as soon as it changes in Settings.
