@@ -623,7 +623,9 @@ enum PixelTennis {
         if let id = far.0 { player(t, proj, id, far.1, now, px) }
         if ballFar { drawBall() }
         // Net: dotted mesh, white tape, grey posts.
-        let nl = ground(-0.6, Court.net), nr = ground(0.6, Court.net)
+        // Seen from side B the court is mirrored, so sort the posts into screen left and right.
+        let p1 = ground(-0.6, Court.net), p2 = ground(0.6, Court.net)
+        let (nl, nr) = p1.x <= p2.x ? (p1, p2) : (p2, p1)
         let top = Int(proj.point(CourtPoint(x: -0.6, y: Court.net, z: Court.netHeight)).y.rounded())
         let netHeight = max(4, Int(nl.y.rounded()) - top)
         for x in Int(nl.x) ... Int(nr.x) { for y in top ..< top + netHeight where (x + y) % 2 == 0 { px(x, y, 1, 1, rgb(20, 24, 22)) } }

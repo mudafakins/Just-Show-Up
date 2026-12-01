@@ -405,6 +405,17 @@ extension AppDelegate {
                 print("GAMES-SELFTEST tennis vs \(level.rawValue) after 20 s: phase=\(tennis.phase.rawValue) me \(tennis.scoreA) : \(tennis.scoreB) computer")
             }
             await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis-later.png"))
+            // Two people: I'm on side B, so my court is drawn turned round.
+            if tennis.isPlayer { tennis.leaveTable() }
+            tennis.a = bot
+            tennis.b = me
+            tennis.phase = .playing
+            print("GAMES-SELFTEST tennis as side B: viewFromB=\(tennis.viewFromB)")
+            if let image = PixelTennis.render(tennis, now: Date()) {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                    .write(to: folder.appendingPathComponent("tennis-side-b.png"))
+                print("GAMES-SELFTEST tennis side B drew without crashing")
+            }
             exit(0)
         }
     }

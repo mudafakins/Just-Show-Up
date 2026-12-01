@@ -625,7 +625,10 @@ function drawTennis(g: CanvasRenderingContext2D, W: number, H: number) {
   const near: [string | undefined, P3] = tenB() ? [ten.b, ten.posB] : [ten.a, ten.posA];
   if (far[0]) drawPlayer(proj, far[0], far[1], now, px);
   if (ballFar) drawBall();
-  const nl = gp(-0.6, C.net), nr = gp(0.6, C.net), top = Math.round(proj.point({ x: -0.6, y: C.net, z: C.netH }).y);
+  // Seen from side B the court is mirrored, so sort the posts into screen left and right.
+  const p1 = gp(-0.6, C.net), p2 = gp(0.6, C.net);
+  const [nl, nr] = p1.x <= p2.x ? [p1, p2] : [p2, p1];
+  const top = Math.round(proj.point({ x: -0.6, y: C.net, z: C.netH }).y);
   const netHeight = Math.max(4, Math.round(nl.y) - top);
   for (let x = Math.floor(nl.x); x <= Math.floor(nr.x); x++) for (let y = top; y < top + netHeight; y++) if ((x + y) % 2 === 0) px(x, y, 1, 1, "rgb(20,24,22)");
   px(Math.floor(nl.x), top - 1, Math.floor(nr.x - nl.x) + 1, 2, white);
