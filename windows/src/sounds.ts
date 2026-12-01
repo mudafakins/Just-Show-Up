@@ -11,7 +11,8 @@ export type Cue =
   | "teammateShareStarted"
   | "teammateShareStopped"
   | "muted"
-  | "unmuted";
+  | "unmuted"
+  | "handRaised";
 
 const KEY = "playSounds";
 export const sounds = {
@@ -30,6 +31,8 @@ export function playSound(cue: Cue) {
   if (cue === "muted" || cue === "unmuted") {
     return blip(ctx, cue === "unmuted" ? [880, 1318.5] : [1318.5, 880], 0.05, 0.12, 0.11);
   }
+  // Someone raised their hand: C6 then G6, a light "ding-ding" like a desk bell.
+  if (cue === "handRaised") return blip(ctx, [1046.5, 1568], 0.09, 0.28, 0.08);
   const low = 783.99; // G5
   const high = 1046.5; // C6
   // Rooms: two notes. Sharing: a quicker, brighter three-note run (E6, G#6, B6).

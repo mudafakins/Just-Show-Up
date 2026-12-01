@@ -78,6 +78,10 @@ input:focus { border: 2px solid var(--accent); padding: 0 11px; }
 .round.red { background: var(--red); color: white; }
 .round.green { background: var(--green); color: white; }
 .round.orange { background: var(--orange); color: white; }
+.round.hand svg { display: block; margin: auto; }
+.round.yellow { background: #ffd60a; color: #000; }
+.hand-badge { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: 10px; background: #ffd60a; color: #000; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+.hand-badge svg { width: 11px; height: 11px; }
 .round.blue { background: var(--accent); color: white; }
 .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin: 1px 8px; border-radius: 10px; }
 .bar.call { background: rgba(52, 199, 89, 0.14); }

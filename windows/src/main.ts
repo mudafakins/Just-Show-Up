@@ -84,6 +84,8 @@ const S = {
   sharingUsers: new Map<string, RemoteTrack>(),
   viewing: undefined as string | undefined,
   speaking: new Set<string>(),
+  /** Raised hands in my room (mine included): when each went up, in seconds since 1970. */
+  hands: new Map<string, number>(),
   search: "",
 };
 
@@ -479,6 +481,7 @@ function joinRoom(n: number) {
   void stopSharing();
   const name = teamRoomID(n);
   S.call = { room: name, number: n, connecting: true, connected: new Set() };
+  clearHands();
   render();
   void (async () => {
     if (switching) await disconnectRoom();
@@ -577,6 +580,10 @@ function reportParticipants() {
     if ([...now].some((id) => !before.has(id))) playSound("teammateJoined");
     else if ([...before].some((id) => !now.has(id))) playSound("teammateLeft");
   }
+  // Someone new arrived: tell them my hand is up. Someone left: their hand goes.
+  const mine = S.me && S.hands.get(S.me.id);
+  if (mine !== undefined && [...now].some((id) => !before.has(id))) sendHand(true, mine);
+  for (const id of [...S.hands.keys()]) if (id !== S.me?.id && !now.has(id)) S.hands.delete(id);
   S.call.connected = now;
   for (const id of S.call.connected) S.ringing.delete(id);
   render();
@@ -604,6 +611,7 @@ function wireRoom(lk: Room) {
   });
   lk.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
     S.speaking = new Set(speakers.map((s) => norm(s.identity)).filter((id) => id !== S.me?.id));
+    selfSpeakingChanged(speakers.some((s) => norm(s.identity) === S.me?.id));
     render();
   });
   lk.on(RoomEvent.DataReceived, (payload, p, _kind, topic) => {
@@ -616,6 +624,7 @@ function wireRoom(lk: Room) {
       return;
     }
     if (topic === "games" && from) return receiveGame(new TextDecoder().decode(payload), from);
+    if (topic === "hands" && from) return receiveHand(new TextDecoder().decode(payload), from);
     if (topic !== "ink" || !from) return;
     try {
       const message = JSON.parse(new TextDecoder().decode(payload)) as InkMessage;
@@ -637,6 +646,7 @@ function wireRoom(lk: Room) {
     cleanUpSharing();
     if (S.call) {
       S.call = undefined;
+      clearHands();
       playSound("leave");
       S.notice = "You were disconnected from the room.";
       void updatePresence();
@@ -656,6 +666,7 @@ async function disconnectRoom() {
 function leaveRoom() {
   if (!S.call) return;
   S.call = undefined;
+  clearHands();
   playSound("leave");
   cancelAllCalls();
   S.muted = false;
@@ -664,6 +675,108 @@ function leaveRoom() {
     await disconnectRoom();
     await updatePresence();
   })();
+}
+
+// ---------------------------------------------------------------- raise hand
+//
+// A queue for who wants to talk next, the same as the Mac app: each hand carries the
+// time it went up, so everyone in the room sees the same order.
+
+const isHandRaised = () => !!S.me && S.hands.has(S.me.id);
+
+/** Place in the queue (1 = next), or undefined if their hand is down. */
+function handPosition(id: string): number | undefined {
+  if (!S.hands.has(id)) return undefined;
+  const order = [...S.hands.entries()].sort((a, b) =>
+    a[1] !== b[1] ? a[1] - b[1] : a[0].toUpperCase() < b[0].toUpperCase() ? -1 : 1,
+  );
+  return order.findIndex(([key]) => key === id) + 1;
+}
+
+const ordinal = (n: number) =>
+  n + ([11, 12, 13].includes(n % 100) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th");
+
+let handTalkTime = 0;
+let handTalkStarted: number | undefined;
+let handTalkCheck: number | undefined;
+let selfSpeaking = false;
+
+function toggleHand() {
+  if (!S.me || !S.call || S.call.connecting) return;
+  if (isHandRaised()) return lowerMyHand();
+  const at = Date.now() / 1000;
+  S.hands.set(S.me.id, at);
+  handTalkTime = 0;
+  handTalkStarted = undefined;
+  sendHand(true, at);
+  // Already mid-sentence: that counts toward lowering it.
+  if (selfSpeaking) selfSpeakingChanged(true);
+  render();
+}
+
+function lowerMyHand() {
+  if (!S.me || !S.hands.has(S.me.id)) return;
+  S.hands.delete(S.me.id);
+  clearTimeout(handTalkCheck);
+  handTalkStarted = undefined;
+  sendHand(false);
+  render();
+}
+
+function clearHands() {
+  S.hands.clear();
+  clearTimeout(handTalkCheck);
+  handTalkStarted = undefined;
+}
+
+function sendHand(raised: boolean, at?: number) {
+  const message = raised ? { t: "raise", at } : { t: "lower" };
+  void room?.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(message)), {
+    reliable: true,
+    topic: "hands",
+  });
+}
+
+function receiveHand(text: string, from: string) {
+  if (!S.call) return;
+  try {
+    const message = JSON.parse(text) as { t: string; at?: number };
+    if (message.t === "raise") {
+      const isNew = !S.hands.has(from);
+      S.hands.set(from, typeof message.at === "number" ? message.at : Date.now() / 1000);
+      // A repeat for someone who just joined isn't news to me.
+      if (isNew && performance.now() - joinedAt > 1500) playSound("handRaised");
+    } else if (message.t === "lower") {
+      S.hands.delete(from);
+    }
+    render();
+  } catch {
+    /* not a hand message */
+  }
+}
+
+/** Talking for about 2½ seconds in total (not a cough or an "mm-hm") lowers my hand. */
+function selfSpeakingChanged(on: boolean) {
+  selfSpeaking = on;
+  if (!isHandRaised()) return;
+  if (on) {
+    if (handTalkStarted !== undefined) return;
+    handTalkStarted = performance.now();
+    clearTimeout(handTalkCheck);
+    handTalkCheck = window.setTimeout(lowerMyHand, Math.max(0, 2500 - handTalkTime));
+  } else if (handTalkStarted !== undefined) {
+    handTalkTime += performance.now() - handTalkStarted;
+    handTalkStarted = undefined;
+    clearTimeout(handTalkCheck);
+  }
+}
+
+const HAND_ICON = `<svg viewBox="0 0 24 24" width="14" height="14"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11V3.5a1.5 1.5 0 0 1 3 0V11V5a1.5 1.5 0 0 1 3 0v6.5V8.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-.6a7 7 0 0 1-5.4-2.6L3.6 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15.5z" fill="currentColor"/></svg>`;
+
+function handBadge(id: string) {
+  const place = handPosition(id);
+  if (place === undefined) return "";
+  return `<span class="hand-badge" title="Hand raised: ${place === 1 ? "next to talk" : `${ordinal(place)} in line`}">${HAND_ICON}${place}</span>`;
 }
 
 async function toggleMute() {
@@ -1154,7 +1267,10 @@ function callBar(call: CallState) {
   if (call.connecting) status = "Connecting…";
   else if (S.drawing) status = "Drawing · Esc to stop";
   else if (S.sharing) status = "Sharing your screen";
-  else {
+  else if (S.me && handPosition(S.me.id) !== undefined) {
+    const place = handPosition(S.me.id)!;
+    status = place === 1 ? "Hand raised · you're next" : `Hand raised · ${ordinal(place)} in line`;
+  } else {
     const names = teammatesIn(call.number).map((t) => firstName(t.name));
     status = names.length ? `With ${names.join(", ")}` : "Just you so far";
     if (S.muted) status += " · muted";
@@ -1169,6 +1285,11 @@ function callBar(call: CallState) {
         : ""
     }
     ${S.sharing ? `<button class="round" data-action="clear" title="Clear all drawings">🧽</button>` : ""}
+    ${
+      call.connecting
+        ? ""
+        : `<button class="round hand ${isHandRaised() ? "yellow" : ""}" data-action="hand" title="${isHandRaised() ? "Lower your hand" : "Raise your hand to talk next"}">${HAND_ICON}</button>`
+    }
     <button class="round red" data-action="leave" title="Leave the room">✕</button>
   </div>`;
 }
@@ -1202,6 +1323,7 @@ function meRow(me: Teammate) {
   return `<div class="row clickable" data-action="choose-photo" title="Click to ${me.avatarPath ? "change" : "add"} your photo">
     ${avatar(me)}
     <div class="text"><div class="title">${esc(me.name)} <span class="you-tag">You</span></div><div class="sub${S.call ? " active" : ""}">${esc(status)}</div></div>
+    ${handBadge(me.id)}
   </div>`;
 }
 
@@ -1214,7 +1336,16 @@ function teammateRow(t: Teammate) {
 
   let status = online ? "Online" : "Offline";
   if (theirRoom !== undefined) status = `In ${roomName(theirRoom)}`;
-  if (isInMyRoom(t)) status = S.speaking.has(t.id) ? "Speaking…" : "In the room with you";
+  if (isInMyRoom(t)) {
+    const place = handPosition(t.id);
+    status = S.speaking.has(t.id)
+      ? "Speaking…"
+      : place === undefined
+        ? "In the room with you"
+        : place === 1
+          ? "Hand raised · next to talk"
+          : `Hand raised · ${ordinal(place)} in line`;
+  }
   if (callingTo !== undefined) status = `Calling to ${roomName(callingTo)}…`;
   if (sharing) status = "Sharing their screen · click to view";
 
@@ -1232,6 +1363,7 @@ function teammateRow(t: Teammate) {
   }" data-id="${t.id}" ${joinable !== undefined ? `data-room="${joinable}"` : ""}>
     ${avatar(t, isInMyRoom(t) && S.speaking.has(t.id))}
     <div class="text"><div class="title">${esc(t.name)}</div><div class="sub${sharing || theirRoom !== undefined ? " active" : ""}">${esc(status)}</div></div>
+    ${isInMyRoom(t) ? handBadge(t.id) : ""}
     ${buttons}
   </div>`;
 }
@@ -1443,6 +1575,8 @@ document.addEventListener("click", (event) => {
       return toggleDrawMode();
     case "clear":
       return S.me && sendInk({ k: "clear", b: S.me.id });
+    case "hand":
+      return toggleHand();
     case "leave":
       return leaveRoom();
     case "copy-code":
