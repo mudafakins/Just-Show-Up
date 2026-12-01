@@ -10,6 +10,8 @@ enum Sounds {
         case shareStarted, shareStopped, teammateShareStarted, teammateShareStopped
         /// My own mic: a quick soft tick, up for unmute, down for mute.
         case muted, unmuted
+        /// Someone in my room raised their hand.
+        case handRaised
     }
 
     static let enabledKey = "playSounds"
@@ -30,6 +32,7 @@ enum Sounds {
         case .join, .leave, .shareStarted, .shareStopped: sound.volume = 0.5
         case .teammateJoined, .teammateLeft, .teammateShareStarted, .teammateShareStopped: sound.volume = 0.3
         case .muted, .unmuted: sound.volume = 0.4
+        case .handRaised: sound.volume = 0.3
         }
         // Keep a reference until it finishes, or it stops early.
         playing.removeAll { !$0.isPlaying }
@@ -49,6 +52,8 @@ enum Sounds {
         // A5 and E6, short and close together, so it reads as a click of a switch.
         case .unmuted: return tones([880, 1318.5], step: 0.05, ring: 0.12)
         case .muted: return tones([1318.5, 880], step: 0.05, ring: 0.12)
+        // C6 then G6: a light "ding-ding", like a tap on a desk bell.
+        case .handRaised: return tones([1046.5, 1568], step: 0.09, ring: 0.28)
         }
     }
 

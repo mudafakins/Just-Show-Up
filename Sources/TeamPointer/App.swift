@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         #if DEBUG
         runStyleSelfTestIfAsked()
         runGamesSelfTestIfAsked()
+        runHandsSelfTestIfAsked()
         #endif
         #if DEBUG
         RingSelfTest.runIfAsked(team: team)
@@ -277,6 +278,45 @@ extension AppDelegate {
 extension AppDelegate {
     /// `--games-selftest <folder>`: opens the panel and the Games window, flips the coin,
     /// plays ping pong against a pretend opponent, saves pictures and quits.
+    /// Fakes a room with two teammates, raises hands in order, snaps the panel, then
+    /// checks that talking for a moment lowers my hand and a short "mm-hm" doesn't.
+    @MainActor func runHandsSelfTestIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--hands-selftest"), i + 1 < args.count else { return }
+        let folder = URL(fileURLWithPath: args[i + 1])
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            let others = Array(team.teammates.prefix(2)).map(\.id)
+            team.call = CallState(room: "selftest", number: 1, connected: Set(others), isConnecting: false)
+            let now = Date().timeIntervalSince1970
+            let raise = { (at: Double) in try! JSONEncoder().encode(HandMessage(t: "raise", at: at)) }
+            if let a = others.first { team.receiveHand(raise(now - 20), from: a) }
+            team.toggleHand()
+            if others.count > 1 { team.receiveHand(raise(now - 5), from: others[1]) }
+            let me = team.me!.id
+            print("HANDS-SELFTEST order: me=\(team.handPosition(of: me) ?? 0) others=\(others.map { team.handPosition(of: $0) ?? 0 })")
+            showPopover()
+            try? await Task.sleep(for: .seconds(1.5))
+            await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("hands.png"))
+            team.selfSpeakingChanged(true)
+            try? await Task.sleep(for: .seconds(1))
+            team.selfSpeakingChanged(false)
+            try? await Task.sleep(for: .seconds(0.5))
+            print("HANDS-SELFTEST after 1 s of talk: raised=\(team.isHandRaised)")
+            team.selfSpeakingChanged(true)
+            try? await Task.sleep(for: .seconds(1.8))
+            print("HANDS-SELFTEST after 2.8 s of talk: raised=\(team.isHandRaised) me=\(team.handPosition(of: me).map(String.init) ?? "down")")
+            team.selfSpeakingChanged(false)
+            if let a = others.first { team.receiveHand(try! JSONEncoder().encode(HandMessage(t: "lower", at: nil)), from: a) }
+            print("HANDS-SELFTEST after first lowers: others=\(others.map { team.handPosition(of: $0) ?? 0 })")
+            try? await Task.sleep(for: .seconds(0.5))
+            await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("hands-after.png"))
+            team.call = nil
+            print("HANDS-SELFTEST after leaving: hands=\(team.hands.count)")
+            exit(0)
+        }
+    }
+
     @MainActor func runGamesSelfTestIfAsked() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--games-selftest"), i + 1 < args.count else { return }

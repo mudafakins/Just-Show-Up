@@ -9,6 +9,12 @@ enum Rooms {
 }
 
 /// My connection to one room. `connected` never includes me.
+/// One message on the "hands" channel: "raise" (with when it went up) or "lower".
+struct HandMessage: Codable {
+    var t: String
+    var at: Double?
+}
+
 struct CallState: Equatable {
     var room: String
     var number: Int
@@ -83,7 +89,11 @@ final class TeamStore: ObservableObject {
     /// Set while I'm in a room.
     @Published var call: CallState? {
         // Leaving or switching rooms ends my place at the ping pong table.
-        didSet { if oldValue?.room != call?.room || oldValue?.isConnecting != call?.isConnecting { games.peersChanged() } }
+        didSet {
+            if oldValue?.room != call?.room || oldValue?.isConnecting != call?.isConnecting { games.peersChanged() }
+            // Raised hands belong to one room: leaving or switching clears them all, mine too.
+            if oldValue?.room != call?.room { clearHands() }
+        }
     }
     /// When I last finished joining a room (for the teammate chimes).
     private var joinedAt = Date.distantPast
@@ -106,6 +116,13 @@ final class TeamStore: ObservableObject {
     @Published var isDrawingOnOwnScreen = false
     /// Who is audibly speaking in my room right now.
     @Published var speaking: Set<UUID> = []
+    /// Raised hands in my room (mine included): when each went up, in seconds since 1970.
+    @Published var hands: [UUID: Double] = [:]
+    /// How long I've talked since raising my hand; past a couple of seconds it goes down.
+    private var handTalkTime: TimeInterval = 0
+    private var handTalkStarted: Date?
+    private var handTalkCheck: Task<Void, Never>?
+    private var isSelfSpeaking = false
 
     private let client: SupabaseClient?
     private var teamID: UUID?
@@ -184,6 +201,11 @@ final class TeamStore: ObservableObject {
                     Sounds.play(.teammateLeft)
                 }
             }
+            // Someone new arrived: tell them my hand is up. Someone left: their hand goes.
+            if let mine = self.me.flatMap({ self.hands[$0.id] }), !ids.subtracting(call.connected).isEmpty {
+                self.sendHand(raised: true, at: mine)
+            }
+            for id in self.hands.keys where id != self.me?.id && !ids.contains(id) { self.hands[id] = nil }
             self.call?.connected = ids
             for id in ids { self.ringingTeammates[id] = nil }
             self.refreshOnline()
@@ -209,6 +231,8 @@ final class TeamStore: ObservableObject {
         }
         engine.onDrawModeExited = { [weak self] in self?.isDrawingOnOwnScreen = false }
         engine.onSpeakersChanged = { [weak self] ids in self?.speaking = ids }
+        engine.onHands = { [weak self] data, user in self?.receiveHand(data, from: user) }
+        engine.onSelfSpeaking = { [weak self] on in self?.selfSpeakingChanged(on) }
         engine.colorForUser = { [weak self] id in
             guard let self else { return .systemPink }
             let person = self.me?.id == id ? self.me : self.teammates.first { $0.id == id }
@@ -823,6 +847,92 @@ final class TeamStore: ObservableObject {
         let muted = isMuted
         Sounds.play(muted ? .muted : .unmuted)
         Task { await engine.setMuted(muted) }
+    }
+
+    // MARK: Raise hand
+    //
+    // A queue for who wants to talk next. Each hand carries the time it went up, so
+    // everyone in the room sees the same order.
+
+    var isHandRaised: Bool { me.map { hands[$0.id] != nil } ?? false }
+
+    /// Place in the queue (1 = next), or nil if their hand is down.
+    func handPosition(of id: UUID) -> Int? {
+        guard hands[id] != nil else { return nil }
+        let order = hands.sorted { a, b in
+            a.value != b.value ? a.value < b.value : a.key.uuidString.uppercased() < b.key.uuidString.uppercased()
+        }
+        return order.firstIndex { $0.key == id }.map { $0 + 1 }
+    }
+
+    func toggleHand() {
+        guard let me, let call, !call.isConnecting else { return }
+        if hands[me.id] != nil {
+            lowerMyHand()
+        } else {
+            let at = Date().timeIntervalSince1970
+            hands[me.id] = at
+            handTalkTime = 0
+            handTalkStarted = nil
+            sendHand(raised: true, at: at)
+            // Already mid-sentence: that counts toward lowering it.
+            if isSelfSpeaking { selfSpeakingChanged(true) }
+        }
+    }
+
+    private func lowerMyHand() {
+        guard let me, hands[me.id] != nil else { return }
+        hands[me.id] = nil
+        handTalkCheck?.cancel()
+        handTalkStarted = nil
+        sendHand(raised: false, at: nil)
+    }
+
+    private func clearHands() {
+        hands = [:]
+        handTalkCheck?.cancel()
+        handTalkStarted = nil
+    }
+
+    private func sendHand(raised: Bool, at: Double?) {
+        guard let data = try? JSONEncoder().encode(HandMessage(t: raised ? "raise" : "lower", at: at)) else { return }
+        engine.sendHands(data)
+    }
+
+    func receiveHand(_ data: Data, from user: UUID) {
+        guard call != nil, let message = try? JSONDecoder().decode(HandMessage.self, from: data) else { return }
+        switch message.t {
+        case "raise":
+            let isNew = hands[user] == nil
+            hands[user] = message.at ?? Date().timeIntervalSince1970
+            // A repeat for someone who just joined isn't news to me.
+            if isNew, Date().timeIntervalSince(joinedAt) > 1.5, Sounds.isEnabled { Sounds.play(.handRaised) }
+        case "lower":
+            hands[user] = nil
+        default:
+            break
+        }
+    }
+
+    /// Talking for about 2½ seconds in total (not a cough or an "mm-hm") lowers my hand.
+    func selfSpeakingChanged(_ on: Bool) {
+        isSelfSpeaking = on
+        guard isHandRaised else { return }
+        if on {
+            guard handTalkStarted == nil else { return }
+            handTalkStarted = Date()
+            let left = max(0, 2.5 - handTalkTime)
+            handTalkCheck?.cancel()
+            handTalkCheck = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(left))
+                guard !Task.isCancelled else { return }
+                self?.lowerMyHand()
+            }
+        } else if let started = handTalkStarted {
+            handTalkTime += Date().timeIntervalSince(started)
+            handTalkStarted = nil
+            handTalkCheck?.cancel()
+        }
     }
 
     // MARK: Screen sharing

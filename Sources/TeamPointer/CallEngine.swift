@@ -39,6 +39,10 @@ final class CallEngine {
     var onSoundboard: ((String) -> Void)?
     /// A games message (coin flip, ping pong) from someone in my room.
     var onGame: ((Data, UUID) -> Void)?
+    /// A raise-hand message from someone in my room.
+    var onHands: ((Data, UUID) -> Void)?
+    /// Whether I'm audibly speaking (for lowering my raised hand once I talk).
+    var onSelfSpeaking: ((Bool) -> Void)?
 
     private var room: Room?
     private var relay: Relay?
@@ -159,6 +163,16 @@ final class CallEngine {
         Task {
             try? await room.localParticipant.publish(
                 data: data, options: DataPublishOptions(topic: "games", reliable: reliable)
+            )
+        }
+    }
+
+    /// Sends a raise-hand message to everyone else in the room.
+    func sendHands(_ data: Data) {
+        guard let room else { return }
+        Task {
+            try? await room.localParticipant.publish(
+                data: data, options: DataPublishOptions(topic: "hands", reliable: true)
             )
         }
     }
@@ -329,6 +343,7 @@ final class CallEngine {
 
     fileprivate func reportSpeakers(_ ids: Set<UUID>) {
         onSpeakersChanged?(ids.subtracting([myID].compactMap { $0 }))
+        onSelfSpeaking?(myID.map(ids.contains) ?? false)
     }
 
     fileprivate func reportParticipants() {
@@ -383,6 +398,10 @@ private final class Relay: RoomDelegate, @unchecked Sendable {
         }
         if topic == "games", let user = participant?.identity.flatMap({ UUID(uuidString: $0.stringValue) }) {
             Task { @MainActor [engine] in engine?.onGame?(data, user) }
+            return
+        }
+        if topic == "hands", let user = participant?.identity.flatMap({ UUID(uuidString: $0.stringValue) }) {
+            Task { @MainActor [engine] in engine?.onHands?(data, user) }
             return
         }
         guard topic == "ink", let user = participant?.identity.flatMap({ UUID(uuidString: $0.stringValue) }) else { return }

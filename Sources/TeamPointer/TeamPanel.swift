@@ -836,6 +836,9 @@ private struct MeRow: View {
                     .foregroundStyle(team.call != nil ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
             }
             Spacer(minLength: 0)
+            if let place = team.handPosition(of: me.id) {
+                HandBadge(place: place)
+            }
         }
         .rowStyle(isHovered: isHovered)
         .onHover { isHovered = $0 }
@@ -878,6 +881,9 @@ private struct TeammateRow: View {
 
             Spacer(minLength: 0)
 
+            if team.isInMyRoom(teammate), let place = team.handPosition(of: teammate.id) {
+                HandBadge(place: place)
+            }
             if let theirs = joinableRoom {
                 // They're in a room I'm not in: one click takes me there.
                 JoinRoomButton(number: theirs)
@@ -931,7 +937,11 @@ private struct TeammateRow: View {
         if isSharing { return "Sharing their screen · click to view" }
         if let number = team.ringingTeammates[teammate.id] { return "Calling to \(Rooms.name(number))…" }
         if team.isInMyRoom(teammate) {
-            return team.speaking.contains(teammate.id) ? "Speaking…" : "In the room with you"
+            if team.speaking.contains(teammate.id) { return "Speaking…" }
+            if let place = team.handPosition(of: teammate.id) {
+                return place == 1 ? "Hand raised · next to talk" : "Hand raised · \(ordinal(place)) in line"
+            }
+            return "In the room with you"
         }
         if let theirRoom { return "In \(Rooms.name(theirRoom))" }
         return teammate.isOnline ? "Online" : "Offline"
@@ -1076,6 +1086,32 @@ private struct Avatar: View {
 }
 
 /// Shown at the top of the panel while I'm in the team room.
+/// "1st", "2nd", "3rd", "4th"…
+private func ordinal(_ n: Int) -> String {
+    let suffix = (11 ... 13).contains(n % 100) ? "th" : [1: "st", 2: "nd", 3: "rd"][n % 10] ?? "th"
+    return "\(n)\(suffix)"
+}
+
+/// A raised hand and its place in the queue, on a person's row.
+private struct HandBadge: View {
+    let place: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 10, weight: .semibold))
+            Text("\(place)")
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+        }
+        .foregroundStyle(Color.black)
+        .padding(.horizontal, 7)
+        .frame(height: 20)
+        .background(Capsule().fill(Color.yellow))
+        .help(place == 1 ? "Hand raised: next to talk" : "Hand raised: \(ordinal(place)) in line")
+        .transition(.scale.combined(with: .opacity))
+    }
+}
+
 private struct CallBar: View {
     @EnvironmentObject private var team: TeamStore
 
@@ -1114,6 +1150,14 @@ private struct CallBar: View {
                 }
             }
 
+            if team.call?.isConnecting == false {
+                RoundButton(
+                    symbol: "hand.raised.fill",
+                    tint: team.isHandRaised ? .yellow : nil,
+                    help: team.isHandRaised ? "Lower your hand" : "Raise your hand to talk next"
+                ) { team.toggleHand() }
+            }
+
             RoundButton(symbol: "phone.down.fill", tint: .red, help: "Leave the room") {
                 team.leaveRoom()
             }
@@ -1129,6 +1173,9 @@ private struct CallBar: View {
         if call.isConnecting { return "Connecting…" }
         if team.isDrawingOnOwnScreen { return "Drawing · Esc to stop" }
         if team.isSharingScreen { return "Sharing your screen" }
+        if let me = team.me, let place = team.handPosition(of: me.id) {
+            return place == 1 ? "Hand raised · you're next" : "Hand raised · \(ordinal(place)) in line"
+        }
         let names = team.teammates(in: call.number).map { $0.name.components(separatedBy: " ")[0] }
         let who = names.isEmpty ? "Just you so far" : "With " + names.joined(separator: ", ")
         return team.isMuted ? who + " · muted" : who
@@ -1239,7 +1286,8 @@ private struct RoundButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint == nil ? Color.primary : Color.white)
+                // Dark ink on the light yellow (raised hand), white on the rest.
+                .foregroundStyle(tint == nil ? Color.primary : tint == .yellow ? Color.black : Color.white)
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(tint ?? Color.primary.opacity(0.08)))
                 .contentTransition(.symbolEffect(.replace))
