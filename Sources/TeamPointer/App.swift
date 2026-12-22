@@ -471,10 +471,9 @@ extension AppDelegate {
                 print("OFFICE-PARITY \(p.id.uuidString) \(p.room) \(Int(at.x)),\(Int(at.y)) \(look.hair) \(look.hairColour) \(look.skin)")
             }
             print("OFFICE-PARITY floor " + OfficePlan.open.map { $0 ? "1" : "0" }.joined())
-            GamesWindow.shared.show(team.games)
-            team.games.tab = .office
+            team.showOffice()
             try? await Task.sleep(for: .seconds(1.2))
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("office.png"))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("office.png"))
             office.stop() // from here the test moves time itself
 
             var now = Date()
@@ -583,7 +582,19 @@ extension AppDelegate {
 
             office.click(CGPoint(x: 377, y: 296)); both(6)
             fun("I lie down on the sofa, seen by my teammate", office.myLie && mate.walkers[id(1)]?.person.lie == true && mate.walkers[id(1)]?.goal == office.walkers[id(1)]?.goal && office.walkers[id(1)]?.isSeated == true)
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("fun-lie.png"))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("fun-lie.png"))
+            // The call's buttons, as they are in a room.
+            team.call = CallState(room: "selftest", number: 1, connected: [], isConnecting: false)
+            team.toggleHand()
+            try? await Task.sleep(for: .seconds(0.5))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("fun-call.png"))
+            check("raising my hand from the office", team.isHandRaised)
+            team.toggleHand()
+            team.call = nil
+            showPopover()
+            try? await Task.sleep(for: .seconds(1))
+            await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("fun-panel.png"))
+            popover.performClose(nil)
             office.key(.down, down: true); both(0.5); office.key(.down, down: false); both(0.5)
             fun("getting up with the keys", !office.myLie && people[0].room == 0)
             office.click(CGPoint(x: 26, y: 280)); both(6)
@@ -624,7 +635,7 @@ extension AppDelegate {
             try? await Task.sleep(for: .seconds(0.3))
             people[0].room = 2; people[1].room = 1; people[3].sharing = true; people[8].room = 3
             try? await Task.sleep(for: .seconds(1.5))
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("office-moving.png"))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("office-moving.png"))
 
             // The island: the same people in the same places, at four times of day.
             let before = office.walkers.mapValues(\.goal)
@@ -633,7 +644,7 @@ extension AppDelegate {
             for (name, hour) in [("morning", 7.0), ("day", 12), ("sunset", 18.5), ("night", 23)] {
                 office.hourOverride = hour
                 try? await Task.sleep(for: .seconds(1))
-                await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("island-\(name).png"))
+                await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("island-\(name).png"))
             }
             check("same places on the island", office.walkers.allSatisfy { $0.key == people[8].id || before[$0.key] == $0.value.goal })
             let islandBegan = Date()
@@ -656,6 +667,34 @@ extension AppDelegate {
                 try? Data(bytes: m.px, count: m.width * m.height * 4).write(to: folder.appendingPathComponent("island-\(hour).rgba"))
             }
             if !demo { exit(0) }
+
+            // The preview: rooms are pretend calls, and teammates play along.
+            OfficeSounds.isOn = true
+            office.style = .office
+            @MainActor func enter(_ n: Int) { people[0].room = n; team.call = n == 0 ? nil : CallState(room: "preview", number: n, connected: [], isConnecting: false) }
+            office.join = { enter($0) }
+            office.leave = { enter(0) }
+            enter(1)
+            people[1].room = 1; people[2].room = 1; people[8].room = 0
+            for i in people.indices { people[i].drink = nil; people[i].lie = false; people[i].react = nil }
+            var tick = 0
+            while true {
+                try? await Task.sleep(for: .seconds(2.5))
+                tick += 1
+                for ball in office.balls {
+                    guard let has = ball.holder, has != id(1), let w = office.holder(of: ball) else { continue }
+                    let back = people[0].room == ball.zone
+                    let to = back ? office.walkers[id(1)]?.position ?? ball.rest : OfficePlan.ballHome(ball.zone)
+                    office.receiveBall(OfficeSignal(kind: "ball", from: has, x: OfficePlan.isOpen(to) ? to.x : ball.rest.x, y: OfficePlan.isOpen(to) ? to.y : ball.rest.y,
+                                                    room: ball.zone, n: ball.n + 1, by: has, holder: back ? id(1) : nil, fx: w.position.x, fy: w.position.y))
+                }
+                let who = 1 + tick * 5 % 8
+                people[who].react = OfficeReaction.allCases[tick % 6].rawValue; people[who].reactN += 1
+                if tick % 8 == 3 { people[2].target = OfficePlan.drinkSpots(1)[1] }
+                if tick % 8 == 5 { people[2].drink = "water"; people[2].target = nil }
+                if tick % 24 == 0 { people[2].drink = nil }
+                if tick % 12 == 6 { people[7].lie.toggle() }
+            }
         }
     }
 

@@ -857,10 +857,16 @@ final class TeamStore: ObservableObject {
         Ringtone.stop()
     }
 
-    /// Opens the Games window (coin flip and ping pong).
+    /// Opens the Games window (coin flip, ping pong and tennis).
     func showGames() {
         isShowingSoundboard = false
         GamesWindow.shared.show(games)
+    }
+
+    /// Opens the virtual office in its own window.
+    func showOffice() {
+        isShowingSoundboard = false
+        OfficeWindow.shared.show(games.office, team: self)
     }
 
     /// Plays a soundboard clip here and, when I'm in a room, for everyone in it.

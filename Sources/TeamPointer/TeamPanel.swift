@@ -182,6 +182,9 @@ private struct TeamList: View {
                 ForEach(Rooms.numbers, id: \.self) { RoomTile(number: $0) }
             }
             .padding(.horizontal, 10)
+            OfficeButton()
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
             SectionLabel(title: "Team", detail: "\(onlineCount) online")
             if let notice = team.notice {
                 Text(notice)
@@ -325,7 +328,7 @@ private struct Header: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
-                .help("Games: coin flip, ping pong, tennis and the office")
+                .help("Games: coin flip, ping pong and tennis")
 
                 Button { team.isShowingSoundboard.toggle() } label: {
                     Image(systemName: "music.quarternote.3")
@@ -764,6 +767,36 @@ private struct RoomTile: View {
         if inside.isEmpty { return "Join \(Rooms.name(number))" }
         let names = inside.map { $0.name.components(separatedBy: " ")[0] }.joined(separator: ", ")
         return "Join \(names) in \(Rooms.name(number))"
+    }
+}
+
+/// Opens the virtual office: the same rooms as a place you can walk around in.
+private struct OfficeButton: View {
+    @EnvironmentObject private var team: TeamStore
+    @State private var isHovered = false
+
+    var body: some View {
+        Button { team.showOffice() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "building.2.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("Virtual Office")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.forward")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(isHovered ? 0.09 : 0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help("See everyone in the rooms, walk around and hang out")
     }
 }
 
@@ -1219,11 +1252,13 @@ private struct ShareButton: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.primary.opacity(0.1)))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .frame(width: 28, height: 28)
+            // On the menu itself, since menu labels drop backgrounds.
+            .background(Circle().fill(Color.primary.opacity(0.08)))
             .help("Share your screen")
             .task { sources = await team.shareSources() }
             // Refresh as the pointer approaches, so the window list is current.
@@ -1232,6 +1267,43 @@ private struct ShareButton: View {
             }
         }
     }
+}
+
+/// The call's buttons inside the virtual office. Outside a room only the soundboard works.
+struct OfficeCallControls: View {
+    @EnvironmentObject private var team: TeamStore
+    @State private var isShowingSounds = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                RoundButton(
+                    symbol: team.isMuted ? "mic.slash.fill" : "mic.fill",
+                    tint: team.isMuted && team.call != nil ? .orange : nil,
+                    help: hint(team.isMuted ? "Unmute" : "Mute")
+                ) { team.toggleMute() }
+
+                RoundButton(
+                    symbol: "hand.raised.fill",
+                    tint: team.isHandRaised ? .yellow : nil,
+                    help: hint(team.isHandRaised ? "Lower your hand" : "Raise your hand to talk next")
+                ) { team.toggleHand() }
+
+                if team.call == nil {
+                    RoundButton(symbol: "rectangle.inset.filled.and.person.filled", tint: nil, help: hint("")) {}
+                } else {
+                    ShareButton()
+                }
+            }
+            .disabled(team.call == nil)
+            .opacity(team.call == nil ? 0.35 : 1)
+
+            RoundButton(symbol: "music.quarternote.3", tint: isShowingSounds ? .accentColor : nil, help: "Soundboard") { isShowingSounds.toggle() }
+                .popover(isPresented: $isShowingSounds, arrowEdge: .top) { SoundboardCard().environmentObject(team) }
+        }
+    }
+
+    private func hint(_ text: String) -> String { team.call == nil ? "Join a room first" : text }
 }
 
 /// Presses in slightly while held, so every button answers the click at once.

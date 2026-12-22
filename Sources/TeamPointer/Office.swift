@@ -52,8 +52,8 @@ enum OfficeStyle: String, CaseIterable {
         self == .office ? CGSize(width: OfficePlan.width, height: OfficePlan.height) : CGSize(width: IslandScenery.width, height: IslandScenery.height)
     }
     @MainActor var origin: CGPoint { self == .office ? .zero : CGPoint(x: IslandScenery.left, y: IslandScenery.top) }
-    /// The Games window's size for it.
-    var window: NSSize { self == .office ? NSSize(width: 880, height: 662) : NSSize(width: 976, height: 770) }
+    /// The window's size for it.
+    var window: NSSize { self == .office ? NSSize(width: 880, height: 668) : NSSize(width: 976, height: 776) }
 }
 
 @MainActor
@@ -62,7 +62,7 @@ final class OfficeStore: ObservableObject {
         didSet {
             guard style != oldValue else { return }
             if savesStyle { UserDefaults.standard.set(style.rawValue, forKey: "officeStyle") }
-            GamesWindow.shared.fit(.office, office: style)
+            OfficeWindow.shared.fit(style)
         }
     }
     /// Off in the self-test, which mustn't change my choice.
@@ -139,7 +139,7 @@ final class OfficeStore: ObservableObject {
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let window = GamesWindow.shared.nsWindow, window.isVisible else { return }
+                guard let self, let window = OfficeWindow.shared.nsWindow, window.isVisible else { return }
                 if !window.isKeyWindow { self.keys = [] }
                 self.step(now: Date())
             }
@@ -789,6 +789,75 @@ final class OfficeStore: ObservableObject {
     }
 }
 
+// MARK: - Window
+
+@MainActor
+final class OfficeWindow {
+    static let shared = OfficeWindow()
+    private var window: NSWindow?
+    var nsWindow: NSWindow? { window }
+
+    func show(_ office: OfficeStore, team: TeamStore) {
+        if window == nil {
+            let w = NSWindow(
+                contentRect: NSRect(origin: .zero, size: office.style.window),
+                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                backing: .buffered, defer: false
+            )
+            w.title = "Virtual Office"
+            w.titlebarAppearsTransparent = true
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = .black
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.contentView = NSHostingView(rootView: OfficeView().environmentObject(office).environmentObject(team))
+            // Arrow keys or WASD walk me around.
+            NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak office] event in
+                guard let office, event.window === w,
+                      let direction = Self.direction(event.keyCode) else { return event }
+                let down = event.type == .keyDown
+                if down, !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return event }
+                office.key(direction, down: down)
+                return nil
+            }
+            w.center()
+            w.setFrameAutosaveName("OfficeWindow")
+            _ = w.setFrameUsingName("OfficeWindow")
+            window = w
+            fit(office.style)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private static func direction(_ keyCode: UInt16) -> OfficeStore.Direction? {
+        switch keyCode {
+        case 126, 13: .up      // ↑ W
+        case 125, 1: .down     // ↓ S
+        case 123, 0: .left     // ← A
+        case 124, 2: .right    // → D
+        default: nil
+        }
+    }
+
+    /// Each look has its own size. Keeps the top middle in place.
+    func fit(_ style: OfficeStyle) {
+        guard let window else { return }
+        var size = style.window
+        // On a small screen the picture shrinks to fit.
+        if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
+            size = NSSize(width: min(size.width, screen.width - 20), height: min(size.height, screen.height - 40))
+        }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
+        if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
+            frame.origin.x = max(screen.minX, min(frame.origin.x, screen.maxX - frame.width))
+            frame.origin.y = max(screen.minY, min(frame.origin.y, screen.maxY - frame.height))
+        }
+        window.contentMinSize = size
+        window.setFrame(frame, display: true, animate: window.isVisible)
+    }
+}
+
 struct OfficeView: View {
     @EnvironmentObject private var office: OfficeStore
 
@@ -811,12 +880,15 @@ struct OfficeView: View {
             }
             .aspectRatio(office.style.size, contentMode: .fit)
 
+            Text(caption)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+                .frame(height: 14)
+
             HStack {
-                Text(caption)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
-                Spacer()
+                OfficeCallControls()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 2) {
                     ForEach(OfficeReaction.allCases, id: \.self) { r in
                         Button { office.react(r) } label: { Text(r.emoji).font(.system(size: 14)).frame(width: 26, height: 24).contentShape(Rectangle()) }
@@ -825,6 +897,9 @@ struct OfficeView: View {
                             .accessibilityLabel(r.help)
                     }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
                 Picker("Look", selection: $office.style) {
                     ForEach(OfficeStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
@@ -832,11 +907,16 @@ struct OfficeView: View {
                 .labelsHidden()
                 .frame(width: 140)
                 .help("How the office looks to you. Teammates choose their own.")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(height: 26)
+            .frame(height: 32)
         }
         .padding(.horizontal, 20)
+        .padding(.top, 8)
         .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .preferredColorScheme(.dark)
         .onAppear { office.start() }
         .onDisappear { office.stop() }
     }

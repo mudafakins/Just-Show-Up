@@ -72,7 +72,7 @@ enum Table {
 
 @MainActor
 final class GameStore: ObservableObject {
-    enum Tab: String, CaseIterable { case coin = "Coin Flip", pong = "Ping Pong", tennis = "Tennis", office = "Office" }
+    enum Tab: String, CaseIterable { case coin = "Coin Flip", pong = "Ping Pong", tennis = "Tennis" }
     /// The tennis table, sharing this store's hooks.
     let tennis = TennisGame()
 
@@ -82,9 +82,7 @@ final class GameStore: ObservableObject {
     init() { tennis.host = self }
     enum Phase: String { case lobby, serving, playing, over }
 
-    @Published var tab: Tab = .coin {
-        didSet { if tab != oldValue { GamesWindow.shared.fit(tab, office: office.style) } }
-    }
+    @Published var tab: Tab = .coin
 
     // Coin
     @Published var coinHeads = true
@@ -461,22 +459,14 @@ final class GamesWindow {
                 games.tennis.swing(lob: true)
                 return nil
             }
-            // The office: arrow keys or WASD walk me around.
-            NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak games] event in
-                guard let games, event.window === w, games.tab == .office,
-                      let direction = Self.direction(event.keyCode) else { return event }
-                let down = event.type == .keyDown
-                if down, !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return event }
-                games.office.key(direction, down: down)
-                return nil
-            }
             w.setFrameAutosaveName("GamesWindow")
             if !w.setFrameUsingName("GamesWindow") { w.center() }
             // Room for the coin toss (older saved sizes were shorter).
             w.contentMinSize = NSSize(width: 560, height: 540)
-            if w.frame.height < 540 + 28 { w.setContentSize(NSSize(width: max(w.frame.width, 560), height: 540)) }
+            // The saved size may be from when the office was in here too.
+            w.setContentSize(NSSize(width: 560, height: 540))
+            if let screen = (w.screen ?? NSScreen.main)?.visibleFrame, !screen.contains(w.frame) { w.center() }
             window = w
-            fit(games.tab, office: games.office.style)
         }
         if activate {
             NSApp.activate(ignoringOtherApps: true)
@@ -484,34 +474,6 @@ final class GamesWindow {
         } else {
             window?.orderFrontRegardless()
         }
-    }
-
-    private static func direction(_ keyCode: UInt16) -> OfficeStore.Direction? {
-        switch keyCode {
-        case 126, 13: .up      // ↑ W
-        case 125, 1: .down     // ↓ S
-        case 123, 0: .left     // ← A
-        case 124, 2: .right    // → D
-        default: nil
-        }
-    }
-
-    /// The office needs a bigger window than the other games. Keeps the top middle in place.
-    func fit(_ tab: GameStore.Tab, office: OfficeStyle) {
-        guard let window else { return }
-        var size = tab == .office ? office.window : NSSize(width: 560, height: 540)
-        // On a small screen the picture shrinks to fit.
-        if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
-            size = NSSize(width: min(size.width, screen.width - 20), height: min(size.height, screen.height - 40))
-        }
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
-        frame.origin = NSPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
-        if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
-            frame.origin.x = max(screen.minX, min(frame.origin.x, screen.maxX - frame.width))
-            frame.origin.y = max(screen.minY, min(frame.origin.y, screen.maxY - frame.height))
-        }
-        window.contentMinSize = size
-        window.setFrame(frame, display: true, animate: window.isVisible)
     }
 
     var isVisible: Bool { window?.isVisible == true }
@@ -537,7 +499,6 @@ struct GamesView: View {
             case .coin: CoinView()
             case .pong: PongView()
             case .tennis: TennisView().environmentObject(games.tennis)
-            case .office: OfficeView().environmentObject(games.office)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
