@@ -281,6 +281,8 @@ enum OfficeSprites {
         /// 0 standing, 1 and 2 the two steps.
         var step = 0
         var blink = false, mouthOpen = false, sitting = false
+        /// One arm in the air; 2 is the other end of a wave.
+        var armUp = 0
     }
 
     static let width = 22, height = 31
@@ -328,11 +330,11 @@ enum OfficeSprites {
         g.rect(7, 16, 8, 1, shirtLight)
         if side {
             let swing = p.step == 1 ? -2 : p.step == 2 ? 2 : 0
-            g.rect(9 + swing, 18, 4, 5, shirtDark); g.rect(9 + swing, 23, 4, 2, l.skin)
+            if p.armUp == 0 { g.rect(9 + swing, 18, 4, 5, shirtDark); g.rect(9 + swing, 23, 4, 2, l.skin) }
         } else {
             let a1 = p.step == 1 ? 1 : 0, a2 = p.step == 2 ? 1 : 0
             g.rect(4, 17, 2, 5 - a1, shirtDark); g.rect(4, 22 - a1, 2, 2, l.skin)
-            g.rect(16, 17, 2, 5 - a2, shirtDark); g.rect(16, 22 - a2, 2, 2, l.skin)
+            if p.armUp == 0 { g.rect(16, 17, 2, 5 - a2, shirtDark); g.rect(16, 22 - a2, 2, 2, l.skin) }
             if !back { g.rect(9, 16, 4, 1, skinDark); g.rect(10, 17, 2, 1, skinDark) }
         }
 
@@ -384,6 +386,11 @@ enum OfficeSprites {
         case 5: // beanie
             g.rect(4, 7, 14, 2, shirtDark); g.soft(9, 1, 4, 2, shirtLight)
         default: break
+        }
+
+        if p.armUp > 0 {
+            let tip = p.armUp == 2 ? 1 : 0
+            g.rect(16, 14, 3, 5, shirtDark); g.rect(17, 9, 2, 5, shirtDark); g.rect(17 + tip, 6, 3, 3, l.skin)
         }
 
         let lined = g.outlined(dark)
@@ -497,7 +504,12 @@ enum OfficeScenery {
     // MARK: Things people can stand behind
 
     /// Something with height: `y` is where it meets the floor, for drawing in order.
-    struct Prop { let picture: Pixmap; let x: Int, top: Int, y: Int }
+    struct Prop {
+        let picture: Pixmap; let x: Int, top: Int, y: Int
+        /// What it's for, if you can click it.
+        var use: Use?
+        enum Use: Hashable { case drink(Int), sofa(Int), bed }
+    }
 
     static let props: [Prop] = {
         var all: [Prop] = []
@@ -509,13 +521,17 @@ enum OfficeScenery {
             }
             // Front wall either side of the door
             for wx in [x, x + 106] { all.append(Prop(picture: lowWall(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: plant(big: room == 2), x: x + 3, top: 206, y: 244))
-            all.append(Prop(picture: plant(big: room != 2), x: x + 153, top: 206, y: 244))
-            all.append(Prop(picture: room == 1 ? cabinet : room == 2 ? cooler : arcade, x: x + 25, top: 206, y: 243))
-            all.append(Prop(picture: room == 3 ? cabinet : shelf, x: x + 130, top: 206, y: 243))
+            all.append(Prop(picture: room == 1 ? cabinet : room == 2 ? plant(big: true) : arcade, x: x + 3, top: 206, y: 243))
+            all.append(Prop(picture: cooler, x: x + 25, top: 206, y: 243, use: .drink(room)))
+            if room == 3 {
+                all.append(Prop(picture: daybed, x: x + 128, top: 206, y: 244, use: .bed))
+            } else {
+                all.append(Prop(picture: plant(big: room != 2), x: x + 153, top: 206, y: 244))
+                all.append(Prop(picture: shelf, x: x + 130, top: 206, y: 243))
+            }
         }
-        for s in OfficePlan.sofas { all.append(Prop(picture: sofa, x: s.0 - 3, top: s.1 - 6, y: s.1 + 17)) }
-        all.append(Prop(picture: coffeeBar, x: 4, top: 262, y: 297))
+        for (i, s) in OfficePlan.sofas.enumerated() { all.append(Prop(picture: sofa, x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i))) }
+        all.append(Prop(picture: coffeeBar, x: 4, top: 262, y: 297, use: .drink(0)))
         all.append(Prop(picture: snackBar, x: 512, top: 262, y: 297))
         return all.sorted { $0.y < $1.y }
     }()
@@ -610,6 +626,12 @@ enum OfficeScenery {
         m.rect(9, 30, 6, 4, 0x33235f)
     }
 
+    private static let daybed = made(52, 40) { m in
+        m.soft(2, 8, 48, 14, 0x7a5fc0); m.rect(4, 8, 44, 2, 0xa78be6)
+        m.soft(1, 20, 50, 11, 0x9a7fdc); m.rect(3, 20, 46, 1, 0xc4adf5); m.rect(2, 29, 48, 5, 0x5d469c)
+        m.soft(3, 13, 12, 10, 0xfff4e0); m.rect(5, 14, 7, 1, 0xffffff)
+        m.rect(4, 34, 4, 3, 0x5d3b30); m.rect(44, 34, 4, 3, 0x5d3b30)
+    }
     private static let sofa = made(72, 30) { m in
         m.soft(4, 2, 64, 16, 0xc95d63); m.rect(6, 2, 60, 2, 0xe88a86)
         for x in [25, 46] { m.rect(x, 4, 1, 12, 0x9d434f) }

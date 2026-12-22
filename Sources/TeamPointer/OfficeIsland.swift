@@ -195,19 +195,19 @@ enum IslandScenery {
                 for s in [17, 51] { all.append(Prop(picture: cushion(room, s == 17), x: x + d.0 + s - 10, top: d.1 - 11, y: d.1 - 4)) }
             }
             for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: pot, x: x + 3, top: 206, y: 244))
-            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? fan : boards, x: x + 25, top: 206, y: 243))
+            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? fan : boards, x: x + 3, top: 206, y: 243))
+            all.append(Prop(picture: jug, x: x + 25, top: 206, y: 243, use: .drink(room)))
             if room == 3 {
-                all.append(Prop(picture: hammock, x: x + 128, top: 206, y: 244))
+                all.append(Prop(picture: hammock, x: x + 128, top: 206, y: 244, use: .bed))
             } else {
                 all.append(Prop(picture: shells, x: x + 130, top: 206, y: 243)); all.append(Prop(picture: pot, x: x + 153, top: 206, y: 244))
             }
         }
         for (i, s) in OfficePlan.sofas.enumerated() {
             all.append(Prop(picture: parasol(i), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
-            all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17))
+            all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i)))
         }
-        all.append(Prop(picture: drinks, x: 0, top: 252, y: 297))
+        all.append(Prop(picture: drinks, x: 0, top: 252, y: 297, use: .drink(0)))
         all.append(Prop(picture: coolBox, x: 512, top: 262, y: 297))
         all.append(Prop(picture: palm(false), x: -34, top: 74, y: 300))
         all.append(Prop(picture: palm(true), x: 534, top: 88, y: 312))
@@ -294,6 +294,13 @@ enum IslandScenery {
         m.rect(6, 15, 4, 3, 0xff8a3d); m.rect(5, 15, 1, 3, 0xffb46b); m.rect(14, 18, 4, 2, 0xffd84d); m.rect(17, 13, 1, 9, 0x3f9a58); m.rect(8, 19, 1, 3, 0x3f9a58)
     }
 
+    /// A big glass water jug with lemon slices, on a stool.
+    private static let jug = made(24, 39) { m in
+        m.soft(5, 6, 14, 18, 0xd8f3ff); m.rect(6, 11, 12, 12, 0x7fd0f0); m.rect(7, 8, 1, 12, 0xffffff); m.rect(6, 4, 12, 3, 0xc98f56)
+        m.soft(9, 13, 4, 4, 0xffe066); m.soft(13, 17, 4, 4, 0xffe066); m.rect(11, 23, 2, 3, 0xc4d2dc)
+        m.rect(3, 26, 18, 3, 0xc98f56); m.rect(5, 29, 3, 8, 0x8a5a34); m.rect(16, 29, 3, 8, 0x8a5a34)
+    }
+
     /// The blades are drawn live.
     private static let fan = made(24, 39) { m in
         m.ellipse(12, 12, 10, 10, 0xdfe8ee); m.ellipse(12, 12, 8, 8, 0x9fb4c4)
@@ -357,8 +364,8 @@ enum IslandScenery {
 
     private static let coolBox = made(44, 36) { m in
         m.rect(2, 14, 26, 20, 0x3fa0c8); m.rect(2, 14, 26, 6, 0xfff4e0); m.rect(12, 12, 6, 2, 0xc4d2dc); m.rect(4, 23, 22, 2, 0x7fd0ea); m.rect(13, 20, 4, 3, 0xc4d2dc)
-        // Beach ball
-        m.ellipse(36, 28, 6, 6, 0xfff4e0); m.rect(34, 22, 3, 12, 0xe8505b); m.rect(30, 26, 4, 4, 0xffd873); m.rect(38, 26, 4, 4, 0x3fa0c8)
+        // A bucket and spade
+        m.rect(32, 24, 9, 10, 0xffc24d); m.rect(31, 23, 11, 2, 0xe09a3a); m.rect(38, 14, 1, 10, 0xe9d9b0); m.rect(36, 13, 5, 2, 0xe8505b)
     }
 
     // MARK: Moving things
@@ -401,7 +408,7 @@ enum IslandScenery {
     }
 
     static func fanBlades(_ m: Pixmap, _ t: Double) {
-        let cx = OfficePlan.left(2) + 37, cy = 218
+        let cx = OfficePlan.left(2) + 15, cy = 218
         for k in 0 ..< 3 {
             let a = t * 9 + Double(k) * 2.094
             for r in 1 ..< 7 { m.rect(cx + Int((cos(a) * Double(r)).rounded()), cy + Int((sin(a) * Double(r)).rounded()), 2, 2, 0xf4fbff) }

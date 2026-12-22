@@ -519,6 +519,107 @@ extension AppDelegate {
             for n in 0 ..< 60 { _ = office.picture(now: now + Double(n) / 30) }
             print(String(format: "OFFICE-SELFTEST one picture takes %.1f ms", Date().timeIntervalSince(began) / 60 * 1000))
 
+            // Things to do. A second office stands in for a teammate's screen, on the same clock.
+            OfficeSounds.isOn = false
+            now = max(now, Date()) + 1
+            func fun(_ what: String, _ ok: Bool) { check("fun: " + what, ok) }
+            let mate = OfficeStore()
+            mate.savesStyle = false
+            mate.myID = { id(2) }
+            var mine = 0, theirs = 0
+            @MainActor func seen(_ from: OfficeStore, _ me: UUID) -> [OfficePerson] {
+                people.map { p in
+                    var p = p
+                    if p.id == me { p.target = from.myTarget; p.lie = from.myLie; p.drink = from.myDrink; p.react = from.myReaction; p.reactN = from.reactionCount }
+                    return p
+                }
+            }
+            func wire(_ s: OfficeSignal) -> OfficeSignal { try! JSONDecoder().decode(OfficeSignal.self, from: JSONEncoder().encode(s)) }
+            office.roster = { seen(mate, id(2)) }
+            mate.roster = { seen(office, id(1)) }
+            office.sendBall = { mine += 1; mate.receiveBall(wire($0)) }
+            mate.sendBall = { theirs += 1; office.receiveBall(wire($0)) }
+            @MainActor func both(_ seconds: Double) { for _ in 0 ..< Int(seconds * 30) { now += 1.0 / 30; office.step(now: now); mate.step(now: now) } }
+            for i in people.indices { people[i].target = nil }
+            people[0].room = 1; people[1].room = 1
+            both(9)
+            joins = []
+            let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2))
+            fun("the balls lie on open floor", (0 ... 3).allSatisfy { OfficePlan.isOpen(OfficePlan.ballHome($0)) && OfficePlan.room(at: OfficePlan.ballHome($0)) == $0 })
+            fun("drinks can be reached", (0 ... 3).allSatisfy { z in OfficePlan.drinkSpots(z).allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == z } })
+            office.click(CGPoint(x: l2 + 37, y: 225)); both(1)
+            fun("the water in a room I'm not in does nothing", joins.isEmpty && people[0].room == 1 && office.myDrink == nil)
+            office.click(CGPoint(x: l1 + 37, y: 225)); both(9)
+            fun("I walk over and get water; my teammate sees the cup", office.myDrink == "water" && mate.walkers[id(1)]?.person.drink == "water" && OfficePlan.atDrinks(office.walkers[id(1)]!.position, 1))
+            both(OfficeStore.drinkSeconds)
+            fun("the cup is finished in the end", office.myDrink == nil)
+
+            office.click(CGPoint(x: l1 + 118, y: 229)); both(8)
+            fun("I pick up the ball on both screens", office.isHoldingBall && mate.balls[1].holder == id(1) && mine == 1)
+            let him = office.walkers[id(2)]!.position
+            fun("pointing at a teammate offers a throw", office.thing(at: CGPoint(x: him.x, y: him.y - 12)) == .person(id(2)))
+            office.click(CGPoint(x: him.x, y: him.y - 12)); both(3)
+            fun("thrown to my teammate", !office.isHoldingBall && mate.isHoldingBall && office.balls[1].holder == id(2))
+            mate.click(CGPoint(x: l1 + 90, y: 150)); both(3)
+            fun("kicked onto the floor, same place on both", office.balls[1].holder == nil && office.balls[1].rest == mate.balls[1].rest && hypot(office.balls[1].rest.x - l1 - 90, office.balls[1].rest.y - 150) < 5)
+            // Both grab it before either hears of the other.
+            var held: [(OfficeStore, OfficeSignal)] = []
+            office.sendBall = { held.append((mate, wire($0))) }
+            mate.sendBall = { held.append((office, wire($0))) }
+            let grab = office.balls[1].rest
+            office.click(CGPoint(x: grab.x, y: grab.y - 5)); mate.click(CGPoint(x: grab.x, y: grab.y - 5)); both(8)
+            let crossed = held.count
+            held.forEach { $0.0.receiveBall($0.1) }; both(1)
+            fun("grabbed at once (\(crossed) moves): both agree who has it", crossed == 2 && office.balls[1].holder != nil && office.balls[1].holder == mate.balls[1].holder && office.isHoldingBall != mate.isHoldingBall)
+            office.sendBall = { mate.receiveBall(wire($0)) }
+            mate.sendBall = { office.receiveBall(wire($0)) }
+            if !office.isHoldingBall { let at = office.ballPlace(office.balls[1], now.timeIntervalSinceReferenceDate); office.click(CGPoint(x: at.ground.x, y: at.ground.y - at.height - 5)); both(6) }
+            fun("taking the ball from someone", office.isHoldingBall)
+            people[0].room = 0; both(6)
+            fun("leaving drops it in the room", office.balls[1].holder == nil && mate.balls[1].holder == nil && OfficePlan.room(at: mate.balls[1].rest) == 1 && !office.isHoldingBall)
+            office.receiveBall(OfficeSignal(kind: "ball", from: id(5), x: 9999, y: 1, room: 1, n: 99))
+            office.receiveBall(OfficeSignal(kind: "ball", from: id(5), x: 300, y: 330, room: 7, n: 99))
+            fun("nonsense about balls ignored", office.balls.allSatisfy { $0.n < 90 })
+
+            office.click(CGPoint(x: 377, y: 296)); both(6)
+            fun("I lie down on the sofa, seen by my teammate", office.myLie && mate.walkers[id(1)]?.person.lie == true && mate.walkers[id(1)]?.goal == office.walkers[id(1)]?.goal && office.walkers[id(1)]?.isSeated == true)
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("fun-lie.png"))
+            office.key(.down, down: true); both(0.5); office.key(.down, down: false); both(0.5)
+            fun("getting up with the keys", !office.myLie && people[0].room == 0)
+            office.click(CGPoint(x: 26, y: 280)); both(6)
+            fun("coffee in the lounge", office.myDrink == "coffee")
+            people[0].room = 3; both(9)
+            office.click(CGPoint(x: OfficePlan.bed.x, y: OfficePlan.bed.y)); both(8)
+            fun("the daybed in room 3", office.myLie && office.walkers[id(1)]?.goal == OfficePlan.bed && mate.walkers[id(1)]?.goal == OfficePlan.bed)
+            office.react(.heart); both(0.5)
+            fun("a reaction shows on both screens", office.showing(id(1), now.timeIntervalSinceReferenceDate)?.kind == .heart && mate.showing(id(1), now.timeIntervalSinceReferenceDate)?.kind == .heart)
+            both(3)
+            fun("and ends", mate.showing(id(1), now.timeIntervalSinceReferenceDate) == nil && office.myReaction == nil)
+            fun("nothing I used joined a call", joins.isEmpty)
+
+            // One picture with everything going on, in both looks.
+            people[0].room = 1; people[1].room = 1; both(9)
+            people[2].room = 1; people[2].drink = "water"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
+            people[6].lie = true; people[6].target = OfficePlan.spots(0)[1].point; people[7].room = 0; people[7].drink = "coffee"; people[7].target = CGPoint(x: 240, y: 334)
+            people[8].room = 3; people[8].lie = true; people[8].target = OfficePlan.bed
+            office.click(CGPoint(x: 85, y: 215)); mate.click(CGPoint(x: 112, y: 215)); both(9)
+            for i in [3, 4, 5] { people[i].reactN += 1 }
+            office.react(.five); both(0.5)
+            office.hover(CGPoint(x: l1 + 37, y: 225))
+            for style in OfficeStyle.allCases {
+                office.style = style
+                office.hourOverride = 12
+                if let image = office.picture(now: now) {
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("fun-\(style.rawValue).png"))
+                }
+            }
+            office.hover(nil)
+            office.style = .office; office.hourOverride = nil
+            for i in people.indices { people[i].react = nil; people[i].lie = false; people[i].drink = nil; people[i].target = nil }
+            people[2].room = 1; people[7].room = 0; people[8].room = 0
+            office.roster = { people }
+            office.sendBall = { _ in }
+
             office.start()
             try? await Task.sleep(for: .seconds(0.3))
             people[0].room = 2; people[1].room = 1; people[3].sharing = true; people[8].room = 3

@@ -15,7 +15,7 @@ enum CoinSounds {
     static func whoosh() { play("whoosh", volume: 0.25) { whooshSamples() } }
     static func clink(_ strength: Double) { play("clink\(Int(strength * 10))", volume: Float(0.35 + 0.45 * strength)) { clinkSamples(strength) } }
 
-    private static func play(_ key: String, volume: Float, make: () -> [Double]) {
+    static func play(_ key: String, volume: Float, make: () -> [Double]) {
         guard Sounds.isEnabled else { return }
         let data = cache[key] ?? {
             let d = Sounds.wav(make().map { Int16(max(-1, min(1, $0)) * 30_000) }, rate: rate)
@@ -29,7 +29,7 @@ enum CoinSounds {
         sound.play()
     }
 
-    private static func noise(_ n: Int) -> [Double] {
+    static func noise(_ n: Int) -> [Double] {
         var seed: UInt32 = 0x9E3779B9
         return (0 ..< n).map { _ in seed = seed &* 1_664_525 &+ 1_013_904_223; return Double(seed) / Double(UInt32.max) * 2 - 1 }
     }
