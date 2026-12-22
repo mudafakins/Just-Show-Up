@@ -463,6 +463,12 @@ extension AppDelegate {
             check("same seating whatever the order", people.allSatisfy { placed[$0.id]?.point == shuffled[$0.id]?.point })
             check("no shared seats", Set(placed.values.map { "\($0.point)" }).count == people.count)
 
+            // For comparing with the Windows app: seats, looks and walkable floor.
+            for p in people {
+                let look = OfficeLook(id: p.id, shirt: 0), at = placed[p.id]!.point
+                print("OFFICE-PARITY \(p.id.uuidString) \(p.room) \(Int(at.x)),\(Int(at.y)) \(look.hair) \(look.hairColour) \(look.skin)")
+            }
+            print("OFFICE-PARITY floor " + OfficePlan.open.map { $0 ? "1" : "0" }.joined())
             GamesWindow.shared.show(team.games)
             team.games.tab = .office
             try? await Task.sleep(for: .seconds(1.2))

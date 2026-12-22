@@ -373,6 +373,35 @@ fn set_overlay_interactive(app: AppHandle, on: bool) {
 /// `focus` is false when a teammate's coin flip opens it: show it, don't steal focus.
 /// Async for the same reason as `open_overlay`: creating a webview on the main thread
 /// never finishes on Windows.
+/// The office needs a bigger window than the other games: resizes it, no larger than
+/// the screen, keeping the top middle where it is.
+#[tauri::command]
+async fn fit_games(app: AppHandle, office: bool) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("games") else {
+        return Ok(());
+    };
+    if window.is_maximized().unwrap_or(false) {
+        return Ok(());
+    }
+    let error = |e: tauri::Error| e.to_string();
+    let scale = window.scale_factor().map_err(error)?;
+    let (mut width, mut height) = if office { (900.0, 700.0) } else { (580.0, 600.0) };
+    let old = window.outer_size().map_err(error)?.to_logical::<f64>(scale);
+    let at = window.outer_position().map_err(error)?.to_logical::<f64>(scale);
+    let (mut x, mut y) = (at.x + (old.width - width) / 2.0, at.y);
+    if let Some(monitor) = window.current_monitor().map_err(error)? {
+        let size = monitor.size().to_logical::<f64>(scale);
+        let origin = monitor.position().to_logical::<f64>(scale);
+        // Leave room for the taskbar and the title bar.
+        width = f64::min(width, size.width - 40.0);
+        height = f64::min(height, size.height - 110.0);
+        x = x.min(origin.x + size.width - width - 20.0).max(origin.x + 20.0);
+        y = y.min(origin.y + size.height - height - 90.0).max(origin.y + 10.0);
+    }
+    window.set_size(tauri::LogicalSize::new(width, height)).map_err(error)?;
+    window.set_position(tauri::LogicalPosition::new(x, y)).map_err(error)
+}
+
 #[tauri::command]
 async fn open_games(app: AppHandle, focus: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("games") {
@@ -427,6 +456,7 @@ fn main() {
             set_overlay_interactive,
             set_picking,
             open_games,
+            fit_games,
             quit
         ])
         .setup(|app| {

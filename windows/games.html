@@ -23,7 +23,7 @@
       .stage-wrap.pong { flex: none; aspect-ratio: 1 / 0.6; width: min(100%, calc((100vh - 150px) / 0.6)); }
       .stage-wrap.tennis { flex: none; aspect-ratio: 1.35; width: min(100%, calc((100vh - 150px) * 256 / 190)); }
       #stage { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 12px; }
-      .stage-wrap.pong #stage, .stage-wrap.tennis #stage { border: 1px solid rgba(255,255,255,0.1); box-sizing: border-box; }
+      .stage-wrap.pong #stage, .stage-wrap.tennis #stage, .stage-wrap.office #stage { border: 1px solid rgba(255,255,255,0.1); box-sizing: border-box; }
       .overlay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 99px; background: rgba(0,0,0,0.7); font-weight: 600; font-size: 14px; color: rgba(255,255,255,0.85); pointer-events: none; white-space: nowrap; }
       .bottom { display: flex; align-items: center; gap: 10px; min-height: 30px; }
       .bottom.coin { flex-direction: column; gap: 14px; }
@@ -37,6 +37,7 @@
       .levels button { padding: 0 10px; height: 22px; border-radius: 6px; color: #ccc; font-size: 12px; }
       .levels button.on { background: #3a3a3a; color: #fff; }
       .stage-wrap.tennis { aspect-ratio: 256 / 190; }
+      .stage-wrap.office { flex: none; aspect-ratio: 560 / 360; width: min(100%, calc((100vh - 130px) * 560 / 360)); }
     </style>
   </head>
   <body>

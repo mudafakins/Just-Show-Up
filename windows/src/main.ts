@@ -257,6 +257,7 @@ async function joinPresence() {
     rooms.delete(me);
     const unknown = [...online].some((id) => id !== me && !S.teammates.some((t) => t.id === id));
     S.online = online;
+    for (const id of [...officeInfo.keys()]) if (!online.has(id)) officeInfo.delete(id);
     S.roomMembers = rooms;
     // Someone I'm calling arrived in the room I called them to.
     for (const [id, n] of S.ringing) if (rooms.get(id) === n) S.ringing.delete(id);
@@ -278,6 +279,8 @@ async function joinPresence() {
 
   ch.on("broadcast", { event: "call" }, ({ payload }) => void receive(payload as CallSignal));
 
+  ch.on("broadcast", { event: "office" }, ({ payload }) => receiveOffice(payload as OfficeSignal));
+
   ch.subscribe((status) => {
     if (status === "SUBSCRIBED") void updatePresence();
     if (status === "CHANNEL_ERROR") {
@@ -293,6 +296,8 @@ async function leavePresence() {
     await sb.removeChannel(channel);
   }
   channel = undefined;
+  officeInfo.clear();
+  officeWatchedUntil = 0;
   S.online = new Set();
   S.roomMembers = new Map();
 }
@@ -725,6 +730,7 @@ function lowerMyHand() {
 
 function clearHands() {
   S.hands.clear();
+  selfSpeaking = false;
   clearTimeout(handTalkCheck);
   handTalkStarted = undefined;
 }
@@ -757,6 +763,7 @@ function receiveHand(text: string, from: string) {
 
 /** Talking for about 2½ seconds in total (not a cough or an "mm-hm") lowers my hand. */
 function selfSpeakingChanged(on: boolean) {
+  if (on || selfSpeaking) lastSelfSpoke = performance.now();
   selfSpeaking = on;
   if (!isHandRaised()) return;
   if (on) {
@@ -866,6 +873,122 @@ function sendGamesContext() {
   lastGamesContext = json;
   void emitTo("games", "games-context", context);
 }
+
+// ---------------------------------------------------------------- virtual office
+//
+// The same as the Mac app: presence says who's online and in which room; the rest
+// (talking, muted, where someone wandered to) goes over the team channel, and only
+// while somebody has their office open and says "hi" every so often.
+
+interface OfficeSignal {
+  kind: string;
+  from: string;
+  x?: number | null; y?: number | null;
+  talking?: boolean | null; muted?: boolean | null; dnd?: boolean | null; hand?: boolean | null; sharing?: boolean | null;
+}
+const officeInfo = new Map<string, OfficeSignal>();
+/** A teammate has their office open until then; otherwise I keep quiet. */
+let officeWatchedUntil = 0;
+/** My own office is open until then: the Games window needs the roster. */
+let officeOpenUntil = 0;
+let myOfficeTarget: { x: number; y: number } | null = null;
+let officeTimer: number | undefined;
+let officeSent = "";
+let officeRosterSent = "";
+let lastSelfSpoke = -Infinity;
+/** Shirt colours matching PALETTE, the same as the Mac's. */
+const SHIRTS = [0xff5c8a, 0xff9f43, 0x4cc26a, 0x3fb8c4, 0x4d8dff, 0xa46bf5, 0xf7d046, 0xf2545b];
+
+function myOfficeSignal(me: string): OfficeSignal {
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return {
+    kind: "me",
+    from: me,
+    ...(myOfficeTarget ? { x: round(myOfficeTarget.x), y: round(myOfficeTarget.y) } : {}),
+    // Held a moment, so gaps between words don't flicker.
+    talking: !!S.call && !S.muted && (selfSpeaking || performance.now() - lastSelfSpoke < 600),
+    muted: !!S.call && S.muted,
+    dnd: S.doNotDisturb,
+    hand: isHandRaised(),
+    sharing: S.sharing,
+  };
+}
+
+function officeRoster(me: Teammate) {
+  const mine = myOfficeSignal(me.id);
+  const people = [{
+    id: me.id, name: me.name, shirt: SHIRTS[me.colorIndex % SHIRTS.length], room: S.call?.number ?? 0,
+    talking: !!mine.talking, muted: !!mine.muted, dnd: !!mine.dnd, hand: !!mine.hand, sharing: !!mine.sharing,
+    target: undefined as { x: number; y: number } | undefined,
+  }];
+  for (const t of S.teammates.filter(isOnline)) {
+    const info = officeInfo.get(t.id), room = roomOf(t) ?? 0, withMe = isInMyRoom(t);
+    const { x, y } = info ?? {};
+    const inside = typeof x === "number" && typeof y === "number" && x >= 0 && y >= 0 && x < 560 && y < 360;
+    people.push({
+      id: t.id, name: firstName(t.name), shirt: SHIRTS[t.colorIndex % SHIRTS.length], room,
+      // In my own room the call itself knows best.
+      talking: room > 0 && (withMe ? S.speaking.has(t.id) : !!info?.talking),
+      muted: room > 0 && !!info?.muted,
+      dnd: !!info?.dnd,
+      hand: room > 0 && (withMe ? S.hands.has(t.id) : !!info?.hand),
+      sharing: room > 0 && (withMe ? S.sharingUsers.has(t.id) : !!info?.sharing),
+      target: inside ? { x, y } : undefined,
+    });
+  }
+  return people;
+}
+
+function sendOffice(signal: OfficeSignal) {
+  void channel?.send({ type: "broadcast", event: "office", payload: signal });
+}
+
+function receiveOffice(signal: OfficeSignal) {
+  if (!S.me || typeof signal?.from !== "string") return;
+  const from = norm(signal.from);
+  if (from === S.me.id) return;
+  if (signal.kind === "me") officeInfo.set(from, signal);
+  else if (signal.kind === "hi") {
+    officeWatchedUntil = Date.now() + 45_000;
+    officeSent = "";
+    officeRun();
+  }
+}
+
+/** Runs only while an office is open somewhere: mine or a teammate's. */
+function officeRun() {
+  officeTimer ??= window.setInterval(officeTick, 125);
+}
+function officeTick() {
+  const now = Date.now(), watched = now < officeWatchedUntil, opened = now < officeOpenUntil;
+  if (!S.me || (!watched && !opened)) {
+    clearInterval(officeTimer);
+    officeTimer = undefined;
+    return;
+  }
+  if (watched) {
+    const signal = myOfficeSignal(S.me.id), text = JSON.stringify(signal);
+    if (text !== officeSent) { officeSent = text; sendOffice(signal); }
+  }
+  if (opened) {
+    const roster = { me: S.me.id, people: officeRoster(S.me) }, text = JSON.stringify(roster);
+    if (text !== officeRosterSent) { officeRosterSent = text; void emitTo("games", "office-roster", roster); }
+  }
+}
+void listen("office-hi", () => {
+  if (!S.me) return;
+  officeOpenUntil = Date.now() + 40_000;
+  officeRosterSent = "";
+  sendOffice({ kind: "hi", from: S.me.id });
+  officeRun();
+  officeTick();
+});
+void listen<{ target: { x: number; y: number } | null }>("office-target", (e) => { myOfficeTarget = e.payload.target; });
+void listen<{ room: number }>("office-go", (e) => {
+  if (e.payload.room === 0) leaveRoom();
+  else joinRoom(e.payload.room);
+  officeTick();
+});
 
 void listen("games-ready", () => {
   gamesReady = true;
@@ -1121,7 +1244,7 @@ function buildSkeleton() {
     });
   } else {
     panelEl.innerHTML = `
-      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="games" data-action="games" title="Games: coin flip, ping pong, tennis"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.3 2.3 0 0 1-4 1L14.4 16H9.6l-1.5 1.9a2.3 2.3 0 0 1-4-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10.5v3M6.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.3" cy="13" r="1" fill="currentColor"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="games" data-action="games" title="Games: coin flip, ping pong, tennis and the office"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.3 2.3 0 0 1-4 1L14.4 16H9.6l-1.5 1.9a2.3 2.3 0 0 1-4-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10.5v3M6.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.3" cy="13" r="1" fill="currentColor"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
       <div class="pad inline" id="name-wrap" hidden>
         <input id="name-input" placeholder="Your name" />
         <button class="btn primary" data-action="save-name">Save</button>

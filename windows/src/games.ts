@@ -4,7 +4,10 @@
 //
 // The panel window owns the call. It forwards "games" messages from the room to this
 // window, sends ours to the room, and tells us who's who.
+import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { clickOffice, clickedRoom, drawOffice, OH, office, OW, type Person, stepOffice } from "./office";
 
 // ------------------------------------------------------------------ context
 
@@ -671,7 +674,16 @@ function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number,
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
-let tab: "coin" | "pong" | "tennis" = "coin";
+let tab: "coin" | "pong" | "tennis" | "office" = "coin";
+/** The office needs a bigger window than the other games. */
+function setTab(next: typeof tab) {
+  if (next === tab) return;
+  if ((next === "office") !== (tab === "office")) void invoke("fit_games", { office: next === "office" }).catch(() => {});
+  tab = next;
+  office.keys.clear();
+  office.hovered = undefined;
+  if (tab === "office") void officeHi();
+}
 const ui = document.getElementById("ui")!;
 const canvas = document.getElementById("stage") as HTMLCanvasElement;
 const g2 = canvas.getContext("2d")!;
@@ -681,12 +693,14 @@ function seatName(id: string | undefined, leading: boolean) {
   return `<div class="seat ${leading ? "l" : "r"}">${text}</div>`;
 }
 function renderUI() {
-  const tabs = (["coin", "pong", "tennis"] as const).map((t) => `<button data-tab="${t}" class="${tab === t ? "on" : ""}">${{ coin: "Coin Flip", pong: "Ping Pong", tennis: "Tennis" }[t]}</button>`).join("");
+  const tabs = (["coin", "pong", "tennis", "office"] as const).map((t) => `<button data-tab="${t}" class="${tab === t ? "on" : ""}">${{ coin: "Coin Flip", pong: "Ping Pong", tennis: "Tennis", office: "Office" }[t]}</button>`).join("");
   let top = "", bottom = "", overlay = "";
   if (tab === "coin") {
     const caption = !coin.by ? "Heads or tails?" : coin.landed ? `${esc(coin.by)} flipped: ${coin.heads ? "Heads" : "Tails"}` : `${esc(coin.by)} flipped…`;
     bottom = `<div class="caption">${caption}</div><button class="pill primary big" data-act="flip">Flip</button>
       <div class="hint">${inRoom() ? "Everyone in your room sees the flip." : "Only you see it. Join a room to flip for everyone."}</div>`;
+  } else if (tab === "office") {
+    bottom = `<span class="hint">${officeCaption()}</span>`;
   } else {
     const isPong = tab === "pong";
     const st = isPong ? { l: pong.left, r: pong.right, sl: pong.scoreL, sr: pong.scoreR, phase: pong.phase, winner: pong.winner, player: pongPlayer() }
@@ -729,7 +743,7 @@ function frame() {
   const { W, H, dpr } = sizeCanvas();
   g2.setTransform(dpr, 0, 0, dpr, 0, 0);
   g2.clearRect(0, 0, W, H);
-  if (tab === "coin") drawCoin(g2, W, H); else if (tab === "pong") drawPong(g2, W, H); else drawTennis(g2, W, H);
+  if (tab === "coin") drawCoin(g2, W, H); else if (tab === "pong") drawPong(g2, W, H); else if (tab === "tennis") drawTennis(g2, W, H); else drawOffice(g2, W, H, Date.now());
   requestAnimationFrame(frame);
 }
 
@@ -739,6 +753,7 @@ setInterval(() => {
   last = now;
   if (pong.left || pong.right) pongStep(dt, now);
   if (ten.a || ten.b) tenStep(dt, now);
+  if (tab === "office") { stepOffice(now); officeTarget(); }
 }, 1000 / 60);
 
 ui.addEventListener("click", (e) => {
@@ -746,7 +761,7 @@ ui.addEventListener("click", (e) => {
   if (!el) return;
   if (el.dataset.level) { chosenLevel = el.dataset.level as Level; return renderUI(); }
   if (el.dataset.act === "cpu") { tenPlayComputer(chosenLevel); return renderUI(); }
-  if (el.dataset.tab) { tab = el.dataset.tab as typeof tab; return renderUI(); }
+  if (el.dataset.tab) { setTab(el.dataset.tab as typeof tab); return renderUI(); }
   const act = el.dataset.act, isPong = tab === "pong";
   if (act === "flip") flipCoin();
   else if (act === "play") isPong ? pongPlay() : tenPlay();
@@ -764,9 +779,68 @@ canvas.addEventListener("mousemove", (e) => {
   if (tab === "pong") {
     const clamped = Math.min(Math.max(y / r.width, T.paddleH / 2), T.height - T.paddleH / 2);
     if (pongRef()) pong.pl = clamped; else if (pongRight()) pong.pr = clamped;
-  } else if (tab === "tennis") tenPointer(projection(PW, PH, tenB()).ground((x / r.width) * PW, (y / r.height) * PH));
+  } else if (tab === "office") officeHover(clickedRoom({ x: (x / r.width) * OW, y: (y / r.height) * OH }));
+  else if (tab === "tennis") tenPointer(projection(PW, PH, tenB()).ground((x / r.width) * PW, (y / r.height) * PH));
 });
 canvas.addEventListener("mousedown", (e) => { if (tab === "tennis") tenSwing(e.button === 2 || e.shiftKey); });
+canvas.addEventListener("click", (e) => {
+  if (tab !== "office") return;
+  const r = canvas.getBoundingClientRect();
+  clickOffice({ x: ((e.clientX - r.left) / r.width) * OW, y: ((e.clientY - r.top) / r.height) * OH }, performance.now());
+});
+canvas.addEventListener("mouseleave", () => officeHover(undefined));
+
+// ------------------------------------------------------------------ office
+//
+// The panel knows the whole team: it sends this window everyone who's online while the
+// office is open, and joins or leaves rooms when asked.
+
+function officeCaption() {
+  const mine = office.walkers.get(office.me)?.person.room ?? 0, room = office.hovered;
+  if (room !== undefined && room !== mine) return room === 0 ? `Click to leave Room ${mine} and go to the lounge` : `Click to join Room ${room}`;
+  return "Click or use the arrow keys to walk · click a chair to sit · walk into a room to join it";
+}
+function officeHover(room: number | undefined) {
+  if (tab !== "office") return;
+  office.hovered = room;
+  const hint = ui.querySelector(".bottom .hint"), text = officeCaption();
+  if (hint && hint.textContent !== text) hint.textContent = text;
+}
+office.go = (room) => void emitTo("main", "office-go", { room });
+
+let sentTarget = "null";
+function officeTarget() {
+  const target = office.myTarget ?? null, text = JSON.stringify(target);
+  if (text === sentTarget) return;
+  sentTarget = text;
+  void emitTo("main", "office-target", { target });
+}
+/** While the office is really on screen, ask the team (through the panel) how they are. */
+async function officeHi() {
+  if (tab !== "office") return;
+  try {
+    const w = getCurrentWindow();
+    if (!(await w.isVisible()) || (await w.isMinimized())) return;
+  } catch { return; }
+  void emitTo("main", "office-hi", {});
+}
+setInterval(() => void officeHi(), 15_000);
+window.addEventListener("focus", () => void officeHi());
+void listen<{ me: string; people: Person[] }>("office-roster", (e) => { office.me = e.payload.me; office.roster = e.payload.people; });
+
+const KEYS: Record<string, "up" | "down" | "left" | "right"> = {
+  ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
+};
+for (const type of ["keydown", "keyup"] as const) document.addEventListener(type, (e) => {
+  const direction = KEYS[e.code];
+  if (tab !== "office" || !direction) return;
+  if (type === "keyup") office.keys.delete(direction);
+  else if (e.ctrlKey || e.altKey || e.metaKey) return;
+  else office.keys.add(direction);
+  e.preventDefault();
+});
+window.addEventListener("blur", () => office.keys.clear());
+
 // Right click is a lob, not a menu.
 canvas.addEventListener("contextmenu", (e) => { if (tab === "tennis") e.preventDefault(); });
 document.addEventListener("keydown", (e) => { if (e.code === "Space" && tab === "coin") { e.preventDefault(); flipCoin(); } });
@@ -777,7 +851,7 @@ function receive(text: string, from: string) {
   const user = from.toLowerCase();
   if (m.t === "coin") {
     if (typeof m.heads !== "boolean" || !m.flip) return;
-    tab = "coin";
+    setTab("coin");
     startFlip(m.heads, ctx.names[user] ?? "Teammate", m.flip);
   } else if (m.t.startsWith("tennis")) tenReceive(m, user);
   else pongReceive(m, user);
@@ -795,7 +869,7 @@ function peersChanged() {
 
 void listen<Context>("games-context", (e) => { ctx = e.payload; peersChanged(); renderUI(); });
 void listen<{ text: string; from: string }>("games-message", (e) => receive(e.payload.text, e.payload.from));
-void listen("games-show-coin", () => { tab = "coin"; renderUI(); });
+void listen("games-show-coin", () => { setTab("coin"); renderUI(); });
 
 renderUI();
 requestAnimationFrame(frame);
@@ -810,4 +884,13 @@ if (location.search.includes("demo")) {
     if (pong.left === "me" && !pong.right) { pong.right = "bot"; pongSeats(); }
     if (pong.right === "bot") pong.pr += Math.max(-0.012, Math.min(0.012, pong.ball.y + Math.sin(performance.now() / 770) * 0.06 - pong.pr));
   }, 1000 / 30);
+  // And an office with a few pretend people, one of whom keeps changing rooms.
+  const fake = (n: number, name: string, room: number, more: Partial<Person> = {}): Person => ({
+    id: `${n}${n}${n}${n}0000-1111-4111-8111-00000000000${n}`, name, room, shirt: [0xff5c8a, 0x4d8dff, 0xff9f43, 0xa46bf5, 0xf7d046, 0x4cc26a][n - 1], ...more,
+  });
+  office.roster = [fake(1, "Me", 1), fake(2, "Akshat", 1, { talking: true }), fake(3, "Shazz", 1, { hand: true }), fake(4, "Aakriti", 2, { muted: true }), fake(5, "Yamla", 2, { sharing: true }), fake(6, "Ajeeb", 0, { dnd: true })];
+  office.me = office.roster[0].id;
+  office.go = (room) => setTimeout(() => { office.roster[0].room = room; }, 120);
+  setInterval(() => { office.roster[1].room = (office.roster[1].room + 1) % 4; }, 9000);
+  (window as unknown as { office: typeof office }).office = office;
 }
