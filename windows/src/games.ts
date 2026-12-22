@@ -7,7 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { clickOffice, clickedRoom, drawOffice, OH, office, OW, type Person, stepOffice } from "./office";
+import { clickOffice, clickedRoom, drawOffice, look, office, type OfficeStyle, onPlan, type Person, stepOffice } from "./office";
 
 // ------------------------------------------------------------------ context
 
@@ -676,10 +676,19 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&
 
 let tab: "coin" | "pong" | "tennis" | "office" = "coin";
 /** The office needs a bigger window than the other games. */
+const fitWindow = () => void invoke("fit_games", { office: tab === "office", island: tab === "office" && look.style === "island" }).catch(() => {});
+/** Only my own view: teammates choose their own look. */
+function setLook(next: OfficeStyle) {
+  if (next === look.style) return;
+  look.style = next;
+  localStorage.setItem("officeStyle", next);
+  fitWindow();
+}
 function setTab(next: typeof tab) {
   if (next === tab) return;
-  if ((next === "office") !== (tab === "office")) void invoke("fit_games", { office: next === "office" }).catch(() => {});
+  const refit = (next === "office") !== (tab === "office");
   tab = next;
+  if (refit) fitWindow();
   office.keys.clear();
   office.hovered = undefined;
   if (tab === "office") void officeHi();
@@ -700,7 +709,8 @@ function renderUI() {
     bottom = `<div class="caption">${caption}</div><button class="pill primary big" data-act="flip">Flip</button>
       <div class="hint">${inRoom() ? "Everyone in your room sees the flip." : "Only you see it. Join a room to flip for everyone."}</div>`;
   } else if (tab === "office") {
-    bottom = `<span class="hint">${officeCaption()}</span>`;
+    bottom = `<span class="hint">${officeCaption()}</span><div class="levels" title="How the office looks to you. Teammates choose their own.">${
+      (["office", "island"] as const).map((l) => `<button data-look="${l}" class="${look.style === l ? "on" : ""}">${l === "office" ? "Office" : "Island"}</button>`).join("")}</div>`;
   } else {
     const isPong = tab === "pong";
     const st = isPong ? { l: pong.left, r: pong.right, sl: pong.scoreL, sr: pong.scoreR, phase: pong.phase, winner: pong.winner, player: pongPlayer() }
@@ -728,7 +738,7 @@ function renderUI() {
     }
   }
   ui.innerHTML = `<div class="tabs">${tabs}</div><div class="top">${top}</div>
-    <div class="stage-wrap ${tab}">${overlay ? `<div class="overlay">${overlay}</div>` : ""}</div>
+    <div class="stage-wrap ${tab} ${tab === "office" ? look.style : ""}">${overlay ? `<div class="overlay">${overlay}</div>` : ""}</div>
     <div class="bottom ${tab}">${bottom}</div>`;
   const wrap = ui.querySelector(".stage-wrap")!;
   wrap.prepend(canvas);
@@ -757,10 +767,11 @@ setInterval(() => {
 }, 1000 / 60);
 
 ui.addEventListener("click", (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-level]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-level],[data-look]");
   if (!el) return;
   if (el.dataset.level) { chosenLevel = el.dataset.level as Level; return renderUI(); }
   if (el.dataset.act === "cpu") { tenPlayComputer(chosenLevel); return renderUI(); }
+  if (el.dataset.look) { setLook(el.dataset.look as OfficeStyle); return renderUI(); }
   if (el.dataset.tab) { setTab(el.dataset.tab as typeof tab); return renderUI(); }
   const act = el.dataset.act, isPong = tab === "pong";
   if (act === "flip") flipCoin();
@@ -779,14 +790,14 @@ canvas.addEventListener("mousemove", (e) => {
   if (tab === "pong") {
     const clamped = Math.min(Math.max(y / r.width, T.paddleH / 2), T.height - T.paddleH / 2);
     if (pongRef()) pong.pl = clamped; else if (pongRight()) pong.pr = clamped;
-  } else if (tab === "office") officeHover(clickedRoom({ x: (x / r.width) * OW, y: (y / r.height) * OH }));
+  } else if (tab === "office") officeHover(clickedRoom(onPlan(x / r.width, y / r.height)));
   else if (tab === "tennis") tenPointer(projection(PW, PH, tenB()).ground((x / r.width) * PW, (y / r.height) * PH));
 });
 canvas.addEventListener("mousedown", (e) => { if (tab === "tennis") tenSwing(e.button === 2 || e.shiftKey); });
 canvas.addEventListener("click", (e) => {
   if (tab !== "office") return;
   const r = canvas.getBoundingClientRect();
-  clickOffice({ x: ((e.clientX - r.left) / r.width) * OW, y: ((e.clientY - r.top) / r.height) * OH }, performance.now());
+  clickOffice(onPlan((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height), performance.now());
 });
 canvas.addEventListener("mouseleave", () => officeHover(undefined));
 
@@ -797,7 +808,7 @@ canvas.addEventListener("mouseleave", () => officeHover(undefined));
 
 function officeCaption() {
   const mine = office.walkers.get(office.me)?.person.room ?? 0, room = office.hovered;
-  if (room !== undefined && room !== mine) return room === 0 ? `Click to leave Room ${mine} and go to the lounge` : `Click to join Room ${room}`;
+  if (room !== undefined && room !== mine) return room === 0 ? `Click to leave Room ${mine} and go to the ${look.style === "island" ? "beach" : "lounge"}` : `Click to join Room ${room}`;
   return "Click or use the arrow keys to walk · click a chair to sit · walk into a room to join it";
 }
 function officeHover(room: number | undefined) {
@@ -892,5 +903,5 @@ if (location.search.includes("demo")) {
   office.me = office.roster[0].id;
   office.go = (room) => setTimeout(() => { office.roster[0].room = room; }, 120);
   setInterval(() => { office.roster[1].room = (office.roster[1].room + 1) % 4; }, 9000);
-  (window as unknown as { office: typeof office }).office = office;
+  Object.assign(window, { office, look, drawOffice, stepOffice });
 }

@@ -376,7 +376,7 @@ fn set_overlay_interactive(app: AppHandle, on: bool) {
 /// The office needs a bigger window than the other games: resizes it, no larger than
 /// the screen, keeping the top middle where it is.
 #[tauri::command]
-async fn fit_games(app: AppHandle, office: bool) -> Result<(), String> {
+async fn fit_games(app: AppHandle, office: bool, island: bool) -> Result<(), String> {
     let Some(window) = app.get_webview_window("games") else {
         return Ok(());
     };
@@ -385,7 +385,7 @@ async fn fit_games(app: AppHandle, office: bool) -> Result<(), String> {
     }
     let error = |e: tauri::Error| e.to_string();
     let scale = window.scale_factor().map_err(error)?;
-    let (mut width, mut height) = if office { (900.0, 700.0) } else { (580.0, 600.0) };
+    let (mut width, mut height) = if island { (960.0, 780.0) } else if office { (900.0, 700.0) } else { (580.0, 600.0) };
     let old = window.outer_size().map_err(error)?.to_logical::<f64>(scale);
     let at = window.outer_position().map_err(error)?.to_logical::<f64>(scale);
     let (mut x, mut y) = (at.x + (old.width - width) / 2.0, at.y);

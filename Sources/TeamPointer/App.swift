@@ -539,6 +539,21 @@ extension AppDelegate {
             for n in 0 ..< 60 { _ = office.picture(now: Date() + Double(n) / 30) }
             print(String(format: "OFFICE-SELFTEST one island picture takes %.1f ms", Date().timeIntervalSince(islandBegan) / 60 * 1000))
             office.hourOverride = nil
+            // For comparing with the Windows app: the island without people, at a fixed moment.
+            for hour in [7, 12, 18.5, 23] {
+                let sky = IslandSky.at(hour: hour), m = Pixmap(IslandScenery.width, IslandScenery.height), t = 1234.5
+                m.copy(from: IslandScenery.ground(sky))
+                IslandScenery.clouds(m, sky, t)
+                m.blit(IslandScenery.roof(sky), 0, 0)
+                IslandScenery.sea(m, sky, t)
+                m.originX = IslandScenery.left; m.originY = IslandScenery.top
+                IslandScenery.beachAnimals(m, t)
+                for prop in IslandScenery.props { m.blit(prop.picture, prop.x, prop.top) }
+                IslandScenery.fanBlades(m, t)
+                m.originX = 0; m.originY = 0
+                IslandScenery.gulls(m, sky, t)
+                try? Data(bytes: m.px, count: m.width * m.height * 4).write(to: folder.appendingPathComponent("island-\(hour).rgba"))
+            }
             if !demo { exit(0) }
         }
     }

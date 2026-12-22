@@ -2,19 +2,22 @@
 // character, the same as the Mac app's OfficeArt.swift and Office.swift. The floor plan,
 // seating, looks and messages must stay identical, so everyone sees the same office.
 
+import { IH, ILEFT, ISLAND_THEMES, islandBack, islandFront, islandLight, islandProps, ITOP, IW, skyAt } from "./island";
+import { mix, Pix, type Prop } from "./pix";
+
 // ------------------------------------------------------------------ floor plan
 
 export const OW = 560, OH = 360;
-const ROOM_W = 180, WALL_H = 56, FLOOR_END = 262;
-const idiv = (a: number, b: number) => Math.trunc(a / b);
-const left = (room: number) => 5 + (room - 1) * 185;
-const center = (room: number) => left(room) + 90;
+export const ROOM_W = 180, WALL_H = 56, FLOOR_END = 262;
+export const idiv = (a: number, b: number) => Math.trunc(a / b);
+export const left = (room: number) => 5 + (room - 1) * 185;
+export const center = (room: number) => left(room) + 90;
 
 export interface P { x: number; y: number }
 export interface Spot { point: P; atDesk: boolean; sits: boolean }
-const DESK_W = 68, DESK_H = 32;
-const DESKS = [[10, 94], [102, 94], [10, 168], [102, 168]];
-const SOFAS = [[150, 284], [344, 284]];
+export const DESK_W = 68, DESK_H = 32;
+export const DESKS = [[10, 94], [102, 94], [10, 168], [102, 168]];
+export const SOFAS = [[150, 284], [344, 284]];
 const SOFA_W = 66;
 
 /** Places for people in a room (0 is the lounge): chairs first, then standing room. */
@@ -268,68 +271,7 @@ export function clickOffice(p: P, now: number) {
   else { office.myTarget = chair ?? floor; goTo(zone, now); }
 }
 
-// ------------------------------------------------------------------ pixels
-
-function mix(a: number, b: number, t: number) {
-  const m = (s: number) => Math.trunc(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s;
-  return m(16) | m(8) | m(0);
-}
-const FONT: Record<string, string[]> = {
-  R: ["##.", "#.#", "##.", "#.#", "#.#"], O: ["###", "#.#", "#.#", "#.#", "###"], M: ["#.#", "###", "###", "#.#", "#.#"],
-  L: ["#..", "#..", "#..", "#..", "###"], U: ["#.#", "#.#", "#.#", "#.#", "###"], N: ["##.", "#.#", "#.#", "#.#", "#.#"],
-  G: ["###", "#..", "#.#", "#.#", "###"], E: ["###", "#..", "##.", "#..", "###"],
-  "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"], "3": ["###", "..#", ".##", "..#", "###"],
-  z: ["###", "..#", ".#.", "#..", "###"],
-};
-
-/** A small picture made of whole pixels. Colours are 0xRRGGBB. */
-class Pix {
-  readonly canvas = document.createElement("canvas");
-  readonly g: CanvasRenderingContext2D;
-  readonly w: number;
-  readonly h: number;
-  constructor(w: number, h: number) {
-    this.w = w;
-    this.h = h;
-    this.canvas.width = w;
-    this.canvas.height = h;
-    this.g = this.canvas.getContext("2d")!;
-    this.g.imageSmoothingEnabled = false;
-  }
-  rect(x: number, y: number, w: number, h: number, c: number, alpha = 1) {
-    if (w <= 0 || h <= 0) return;
-    this.g.globalAlpha = Math.max(0, alpha);
-    this.g.fillStyle = "#" + c.toString(16).padStart(6, "0");
-    this.g.fillRect(x, y, w, h);
-    this.g.globalAlpha = 1;
-  }
-  soft(x: number, y: number, w: number, h: number, c: number, alpha = 1) {
-    this.rect(x + 1, y, w - 2, 1, c, alpha);
-    this.rect(x, y + 1, w, h - 2, c, alpha);
-    this.rect(x + 1, y + h - 1, w - 2, 1, c, alpha);
-  }
-  ellipse(cx: number, cy: number, rx: number, ry: number, c: number, alpha = 1) {
-    for (let dy = -ry; dy <= ry; dy++) {
-      const half = Math.trunc(rx * Math.sqrt(1 - (dy / ry) ** 2));
-      this.rect(cx - half, cy + dy, half * 2, 1, c, alpha);
-    }
-  }
-  text(s: string, x: number, y: number, c: number) {
-    [...s].forEach((ch, i) => this.stamp(FONT[ch] ?? [], x + i * 4, y, c));
-  }
-  stamp(rows: string[], x: number, y: number, c: number) {
-    rows.forEach((row, r) => [...row].forEach((cell, k) => { if (cell === "#") this.rect(x + k, y + r, 1, 1, c); }));
-  }
-  /** Puts a dark line round everything drawn so far. */
-  outlined(c: number): Pix {
-    const { w, h } = this, from = this.g.getImageData(0, 0, w, h), out = this.g.getImageData(0, 0, w, h);
-    const full = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && from.data[(y * w + x) * 4 + 3] > 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
-      if (!full(x, y) && (full(x - 1, y) || full(x + 1, y) || full(x, y - 1) || full(x, y + 1))) out.data.set([c >> 16, (c >> 8) & 255, c & 255, 255], (y * w + x) * 4);
-    this.g.putImageData(out, 0, 0);
-    return this;
-  }
-}
+// ------------------------------------------------------------------ people and furniture
 
 const INK = 0x1a1830;
 const THEMES = [
@@ -632,8 +574,6 @@ const snackBar = () => made(44, 36, (m) => {
   m.rect(33, 24, 8, 10, 0x6c7590); m.rect(32, 22, 10, 3, 0x9aa3bd);
 });
 
-/** Something with height: `y` is where it meets the floor, for drawing in order. */
-interface Prop { pic: Pix; x: number; top: number; y: number }
 let scenery: { ground: Pix; props: Prop[]; canvas: Pix } | undefined;
 function buildScenery() {
   const ground = new Pix(OW, OH), props: Prop[] = [];
@@ -704,24 +644,53 @@ function drawIcons(m: Pix, w: Walker, t: number) {
   }
 }
 
-/** The screen on a room's wall: busy while someone there is sharing. */
+// How my office looks. Only my own view: the floor plan is the same in both.
+export type OfficeStyle = "office" | "island";
+export const look = {
+  style: (localStorage.getItem("officeStyle") === "island" ? "island" : "office") as OfficeStyle,
+  /** For the preview: the hour on the island; undefined is the real one. */
+  hour: undefined as number | undefined,
+};
+export const pictureSize = () => (look.style === "island" ? { w: IW, h: IH } : { w: OW, h: OH });
+/** From a point in the picture (0 to 1 each way) to the floor plan. */
+export function onPlan(fx: number, fy: number): P {
+  const { w, h } = pictureSize(), island = look.style === "island";
+  return { x: Math.min(OW - 1, Math.max(0, fx * w - (island ? ILEFT : 0))), y: Math.min(OH - 1, Math.max(0, fy * h - (island ? ITOP : 0))) };
+}
+
+/** The screen on a room's wall: busy while someone there is sharing. The island's old televisions are smaller. */
 function wallScreen(m: Pix, room: number, t: number) {
-  const x = left(room) + 114, y = 10, accent = THEMES[room - 1].accent;
+  const tv = look.style === "island", x = left(room) + (tv ? 117 : 114), y = tv ? 14 : 10, wide = tv ? 38 : 56, tall = tv ? 26 : 33;
+  const accent = (tv ? ISLAND_THEMES : THEMES)[room - 1].accent;
   if ([...office.walkers.values()].some((w) => w.person.room === room && w.person.sharing)) {
-    m.rect(x, y, 56, 33, 0x123b36);
-    m.rect(x + 3, y + 3, 30, 2, 0x7dffb0); m.rect(x + 3, y + 7, 20, 1, 0x4fae86);
-    for (let i = 0; i < 7; i++) { const h = 6 + Math.trunc(7 * (1 + Math.sin(t * 1.7 + i * 0.9))); m.rect(x + 4 + i * 7, y + 31 - h, 5, h, i % 2 === 0 ? 0x7dffb0 : accent); }
-  } else for (let i = 0; i < 56; i++) {
-    const h = 13 + Math.trunc(4 * Math.sin(t * 0.6 + i * 0.16 + room)), half = idiv(h, 2);
-    m.rect(x + i, y + 33 - h, 1, h, accent, 0.28); m.rect(x + i, y + 33 - half, 1, half, accent, 0.28);
+    m.rect(x, y, wide, tall, 0x123b36);
+    m.rect(x + 3, y + 3, idiv(wide * 30, 56), 2, 0x7dffb0); m.rect(x + 3, y + 7, idiv(wide * 20, 56), 1, 0x4fae86);
+    for (let i = 0; i < (tv ? 5 : 7); i++) {
+      const h = 6 + Math.trunc((tv ? 4.5 : 7) * (1 + Math.sin(t * 1.7 + i * 0.9)));
+      m.rect(x + (tv ? 2 : 4) + i * 7, y + tall - 2 - h, 5, h, i % 2 === 0 ? 0x7dffb0 : accent);
+    }
+    return;
   }
+  if (tv) m.rect(x, y, wide, tall, 0x2b3350);
+  for (let i = 0; i < wide; i++) {
+    const h = idiv(tall * 13, 33) + Math.trunc(4 * Math.sin(t * 0.6 + i * 0.16 + room)), half = idiv(h, 2);
+    m.rect(x + i, y + tall - h, 1, h, accent, 0.28); m.rect(x + i, y + tall - half, 1, half, accent, 0.28);
+  }
+}
+
+let islandCanvas: Pix | undefined;
+/** The sky over the island now, in steps of five minutes. */
+function sky(now: number) {
+  const d = new Date(now);
+  return skyAt(look.hour ?? d.getHours() + (idiv(d.getMinutes(), 5) * 5) / 60);
 }
 
 /** Draws the whole office, names included, into a W × H area. */
 export function drawOffice(g: CanvasRenderingContext2D, W: number, H: number, now: number) {
   scenery ??= buildScenery();
-  const { ground, props, canvas: m } = scenery, t = now / 1000, scale = W / OW;
-  m.g.drawImage(ground.canvas, 0, 0);
+  const above = look.style === "island" ? sky(now) : undefined, t = now / 1000, scale = W / pictureSize().w;
+  const m = above ? (islandCanvas ??= new Pix(IW, IH)) : scenery.canvas, props = above ? islandProps() : scenery.props;
+  if (above) islandBack(m, above, t); else m.g.drawImage(scenery.ground.canvas, 0, 0);
   for (let room = 1; room <= 3; room++) wallScreen(m, room, t);
   // Furniture and people from back to front.
   const crowd = [...office.walkers.values()].sort((a, b) => a.position.y - b.position.y || (a.person.id < b.person.id ? -1 : 1));
@@ -736,14 +705,18 @@ export function drawOffice(g: CanvasRenderingContext2D, W: number, H: number, no
     m.ellipse(x, y + 9, 15, 9, 0x7dffb0, (0.35 + 0.2 * Math.sin(t * 4)) * 0.5);
     m.soft(x - 7, y + 5, 14, 8, 0x4be08a); m.rect(x - 1, y + 8, 2, 2, 0xffffff);
   }
+  if (above) islandFront(m, above, t);
   for (const w of crowd) drawIcons(m, w, t);
 
   g.imageSmoothingEnabled = false;
   g.drawImage(m.canvas, 0, 0, W, H);
+  const ox = above ? ILEFT : 0, oy = above ? ITOP : 0, eaves = above ? 5 : 0; // the eaves hang over the top of the wall
+  const room = (n: number): [number, number, number, number] => [(left(n) + ox) * scale, (oy + eaves) * scale, ROOM_W * scale, (FLOOR_END - eaves) * scale];
+  if (above) islandLight(g, W, H, scale, above, office.light, room);
   // Nobody in a room: lights off.
-  for (let room = 1; room <= 3; room++) if (office.light[room] < 1) {
-    g.fillStyle = `rgba(8, 5, 26, ${0.5 * (1 - office.light[room])})`;
-    g.fillRect(left(room) * scale, 0, ROOM_W * scale, FLOOR_END * scale);
+  for (let n = 1; n <= 3; n++) if (office.light[n] < 1) {
+    g.fillStyle = `rgba(8, 5, 26, ${(0.5 + 0.15 * (above?.night ?? 0)) * (1 - office.light[n])})`;
+    g.fillRect(...room(n));
   }
   const size = Math.max(8, 6.4 * scale);
   g.font = `600 ${size}px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`;
@@ -751,7 +724,7 @@ export function drawOffice(g: CanvasRenderingContext2D, W: number, H: number, no
   g.textBaseline = "middle";
   for (const w of crowd) {
     const mine = w.person.id === office.me, name = mine ? "You" : w.person.name, wide = g.measureText(name).width + 10, tall = size * 1.2 + 2;
-    const x = w.position.x * scale, y = (w.position.y + (seated(w) ? (w.atDesk ? 25 : 12) : 7)) * scale;
+    const x = (w.position.x + ox) * scale, y = (oy + w.position.y + (seated(w) ? (w.atDesk ? 25 : 12) : 7)) * scale;
     g.fillStyle = mine ? "#fff" : "rgba(0,0,0,0.6)";
     g.beginPath(); g.roundRect(x - wide / 2, y - tall / 2, wide, tall, 4); g.fill();
     g.fillStyle = mine ? "#000" : "#fff";
