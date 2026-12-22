@@ -54,7 +54,7 @@ enum OfficeMove: Int, CaseIterable {
     var verb: String { self == .paper ? "covers" : self == .scissors ? "cuts" : "breaks" }
 }
 
-/// The office cat, or the island's dog. It walks to its goal on every screen by itself.
+/// The island's dog. It walks to its goal on every screen by itself.
 struct OfficePet {
     var position = CGPoint.zero, goal = CGPoint(x: -1, y: -1)
     var path: [CGPoint] = []
@@ -368,7 +368,7 @@ extension OfficeStore {
 
     // MARK: The pet
 
-    var petName: String { style == .island ? "dog" : "cat" }
+    var petName: String { "dog" }
     var petZone: Int { OfficePlan.clickedRoom(play.pet.position) }
     var petFollows: UUID? { play.records["pet"]?.who.flatMap { walkers[$0] == nil ? nil : $0 } }
 
@@ -402,7 +402,7 @@ extension OfficeStore {
         prompt = nil
         holdPet(act: 0, who: petFollows == me ? nil : me)
         say(petFollows == me ? "The \(petName) follows you now" : "The \(petName) goes its own way")
-        OfficeSounds.purr(dog: style == .island)
+        OfficeSounds.yip()
     }
 
     private func movePet(_ t: Double, _ dt: Double, fresh: Bool) {
@@ -422,7 +422,7 @@ extension OfficeStore {
             goal = OfficePet.haunt(slot(t))
         }
         if fresh || p.goal.x < 0 { p.position = goal; p.path = []; p.restSince = t - 10 }
-        else if goal != p.goal { p.path = p.position == goal ? [] : OfficePlan.path(from: p.position, to: goal, island: style == .island) }
+        else if goal != p.goal { p.path = p.position == goal ? [] : OfficePlan.path(from: p.position, to: goal, clear: true) }
         p.goal = goal
         p.isWalking = !p.path.isEmpty
         var left = speed * dt
@@ -481,7 +481,7 @@ extension OfficeStore {
                 play.petPlan = nil
                 if hypot(p.position.x - w.position.x, p.position.y - w.position.y) < 46 {
                     holdPet(act: act, who: petFollows)
-                    if act == 1 { OfficeSounds.purr(dog: style == .island) } else { OfficeSounds.munch() }
+                    if act == 1 { OfficeSounds.yip() } else { OfficeSounds.munch() }
                 } else { say("The \(petName) wandered off") }
             }
         }
@@ -489,14 +489,14 @@ extension OfficeStore {
 
     // MARK: What the pointer is on
 
-    /// Where the music players stand: the lounge's, then each room's under its sign.
+    /// Where the music players stand: the beach's, then each room's under its sign.
     static let musicSpots = [CGPoint(x: 434, y: 290)] + (1 ... 3).map { CGPoint(x: OfficePlan.left($0) + 90, y: 84) }
 
     func playThing(at p: CGPoint) -> OfficeThing? {
         let pet = play.pet.position, me = myID()
         if abs(p.x - pet.x) < 10, p.y > pet.y - 17, p.y < pet.y + 3 { return .pet }
         if abs(p.x - OfficeBall.hoop.x) < 17, p.y >= 232, p.y < 298 { return .hoop }
-        for act in OfficeActivity.allCases where act.isHit(p, island: style == .island) { return .relax(act) }
+        for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if !isHoldingBall {
             let near = walkers.values.filter { w in
@@ -529,7 +529,7 @@ extension OfficeStore {
         case .fan(let r): "Click to turn the fan \(isOn(.fan, r) ? "off" : "on")"
         case .board: "Click to open the whiteboard"
         case .music(let z): tune(in: z).tune == 0 ? "Click to put some music on" : "Playing “\(OfficeTune.all[tune(in: z).tune - 1].name)” · click to change it"
-        case .relax(let act): act.hint(island: style == .island)
+        case .relax(let act): act.hint
         case .arcade: "Click to play Rooftop Run" + (arcadeBest.map { " · team best: \($0.score)" + ($0.name.map { " by \($0)" } ?? "") } ?? "")
         default: nil
         }
@@ -547,7 +547,7 @@ struct OfficePromptBar: View {
                 switch prompt {
                 case .pet:
                     choice("❤️", "Pet") { office.carePet(1) }
-                    choice(office.style == .island ? "🦴" : "🐟", "Feed") { office.carePet(2) }
+                    choice("🦴", "Feed") { office.carePet(2) }
                     choice("🐾", office.petFollows != nil && office.petFollows == office.myID() ? "Stop following" : "Follow me") { office.callPet() }
                 case .pick(let id):
                     title("You against \(name(id)):")
@@ -632,19 +632,14 @@ enum OfficePlayArt {
 
     // Lamp: 14 × 42, standing at y 76. The shade's light is drawn live.
     static let lamp = made(14, 42) { m in
-        m.rect(6, 12, 2, 26, 0x9aa1c9); m.rect(3, 38, 8, 3, 0x6f769f); m.rect(4, 2, 6, 2, 0xb9a27c)
-        for i in 0 ..< 9 { m.rect(4 - i / 4, 3 + i, 6 + i / 4 * 2, 1, 0xb9a27c) }
-    }
-    static let lantern = made(14, 42) { m in
         m.rect(6, 1, 2, 38, 0x8a5a34); m.rect(3, 38, 8, 3, 0x6e4228); m.soft(2, 3, 10, 11, 0xc7a878); m.rect(2, 6, 10, 1, 0x9a7648); m.rect(2, 10, 10, 1, 0x9a7648)
     }
-    static func lampLight(_ m: Pixmap, _ x: Int, _ top: Int, island: Bool) {
+    static func lampLight(_ m: Pixmap, _ x: Int, _ top: Int) {
         for dy in -12 ... 12 { // a glow, stopping at the wall
             let half = Int(13 * (1 - Double(dy * dy) / 144).squareRoot()), from = max(x, x + 7 - half)
             m.rect(from, top + 8 + dy, x + 7 + half - from, 1, 0xffe08a, 0.22)
         }
-        if island { m.soft(x + 2, top + 3, 10, 11, 0xffcf6b); m.rect(x + 2, top + 6, 10, 1, 0xe0a040); m.rect(x + 2, top + 10, 10, 1, 0xe0a040); m.rect(x + 5, top + 4, 4, 8, 0xfff3c0) }
-        else { for i in 0 ..< 9 { m.rect(x + 4 - i / 4, top + 3 + i, 6 + i / 4 * 2, 1, i < 2 ? 0xffd873 : 0xfff0a8) } }
+        m.soft(x + 2, top + 3, 10, 11, 0xffcf6b); m.rect(x + 2, top + 6, 10, 1, 0xe0a040); m.rect(x + 2, top + 10, 10, 1, 0xe0a040); m.rect(x + 5, top + 4, 4, 8, 0xfff3c0)
     }
 
     // Fan: 18 × 42, standing at y 76, blades live.
@@ -678,48 +673,31 @@ enum OfficePlayArt {
     }
 
     // Hoop: 34 × 66, standing at y 297.
-    static let hoop = hoop(post: 0x6f769f, foot: 0x444d6e, board: 0xf4f6ff, trim: 0x4d8dff)
-    static let beachHoop = hoop(post: 0x9a6238, foot: 0x6e4228, board: 0xfff0d0, trim: 0xe8505b)
-    private static func hoop(post: Int, foot: Int, board: Int, trim: Int) -> Pixmap {
-        made(34, 66) { m in
-            m.rect(15, 26, 4, 36, post); m.rect(9, 61, 16, 4, foot); m.rect(9, 61, 16, 1, post)
-            m.soft(3, 9, 28, 18, trim); m.rect(5, 11, 24, 14, board); m.rect(12, 15, 10, 1, trim); m.rect(12, 15, 1, 8, trim); m.rect(21, 15, 1, 8, trim)
-            m.soft(8, 1, 18, 9, 0x22284a)
-            m.rect(10, 27, 14, 2, 0xff7a2f)
-            for y in 0 ..< 7 { for x in stride(from: y / 3 + (y % 2), to: 13 - y / 3, by: 2) { m.rect(11 + x, 29 + y, 1, 1, 0xffffff) } }
-        }
+    static let hoop = made(34, 66) { m in
+        let trim = 0xe8505b
+        m.rect(15, 26, 4, 36, 0x9a6238); m.rect(9, 61, 16, 4, 0x6e4228); m.rect(9, 61, 16, 1, 0x9a6238)
+        m.soft(3, 9, 28, 18, trim); m.rect(5, 11, 24, 14, 0xfff0d0); m.rect(12, 15, 10, 1, trim); m.rect(12, 15, 1, 8, trim); m.rect(21, 15, 1, 8, trim)
+        m.soft(8, 1, 18, 9, 0x22284a)
+        m.rect(10, 27, 14, 2, 0xff7a2f)
+        for y in 0 ..< 7 { for x in stride(from: y / 3 + (y % 2), to: 13 - y / 3, by: 2) { m.rect(11 + x, 29 + y, 1, 1, 0xffffff) } }
     }
     // Music player: 26 × 36, standing at y 74 in a room; its lights are drawn live.
-    static let jukebox = made(26, 36) { m in
-        m.soft(3, 2, 20, 32, 0x8a4a3a); m.rect(5, 1, 16, 2, 0x8a4a3a); m.rect(5, 4, 16, 10, 0x22284a); m.rect(5, 17, 16, 3, 0xe9dcc6); m.rect(6, 22, 14, 9, 0x5a2c26)
-        for i in 0 ..< 4 { m.rect(7 + i * 3, 23, 2, 7, 0x3a1c1c) }
-        m.rect(4, 33, 4, 2, 0x3a1c1c); m.rect(18, 33, 4, 2, 0x3a1c1c)
-    }
     static let boombox = made(26, 36) { m in // a radio on a barrel
         m.soft(5, 20, 16, 15, 0x9a6238); m.rect(5, 23, 16, 2, 0x5f3722); m.rect(5, 30, 16, 2, 0x5f3722)
         m.rect(6, 3, 14, 2, 0xc4d2dc); m.soft(2, 6, 22, 14, 0x3fa0c8); m.rect(3, 6, 20, 2, 0x8cd3ea); m.rect(10, 9, 6, 4, 0x22284a)
         m.ellipse(6, 14, 3, 4, 0x22284a); m.ellipse(20, 14, 3, 4, 0x22284a); m.rect(9, 15, 8, 2, 0xfff4e0)
     }
-    static func playing(_ m: Pixmap, _ x: Int, _ top: Int, island: Bool, on: Bool, _ t: Double) {
-        if on {
-            let c = [0xff5c8a, 0xffd84d, 0x4be08a, 0x5fb8ea, 0xc58bff], beat = Int(t * 3)
-            if island {
-                for i in 0 ..< 3 { let h = 1 + Int(1.6 * (1 + sin(t * 9 + Double(i) * 2))); m.rect(x + 10 + i * 2, top + 13 - h, 1, h, c[(i + beat) % 5]) }
-                for s in [6, 20] { m.ellipse(x + s, top + 14, 1 + beat % 2, 1 + beat % 2, 0xffd84d) }
-            } else {
-                for i in 0 ..< 5 { let h = 2 + Int(3 * (1 + sin(t * 8 + Double(i) * 1.7))); m.rect(x + 6 + i * 3, top + 14 - h, 2, h, c[(i + beat) % 5]) }
-                for i in 0 ..< 4 { m.rect(x + 7 + i * 3, top + 18, 2, 1, c[(i + beat) % 5]) }
-            }
-            OfficeFunArt.notes(m, x + 13, top - 4, t)
-        } else if !island { m.rect(x + 7, top + 8, 12, 1, 0x5a6496) }
+    static func playing(_ m: Pixmap, _ x: Int, _ top: Int, on: Bool, _ t: Double) {
+        guard on else { return }
+        let c = [0xff5c8a, 0xffd84d, 0x4be08a, 0x5fb8ea, 0xc58bff], beat = Int(t * 3)
+        for i in 0 ..< 3 { let h = 1 + Int(1.6 * (1 + sin(t * 9 + Double(i) * 2))); m.rect(x + 10 + i * 2, top + 13 - h, 1, h, c[(i + beat) % 5]) }
+        for s in [6, 20] { m.ellipse(x + s, top + 14, 1 + beat % 2, 1 + beat % 2, 0xffd84d) }
+        OfficeFunArt.notes(m, x + 13, top - 4, t)
     }
 
-    static let arcade = arcade(0x5b3fa0, 0x7d5fc7, 0x33235f), beachArcade = arcade(0x9a6238, 0x3fa0c8, 0x5f3722)
-    private static func arcade(_ side: Int, _ deck: Int, _ foot: Int) -> Pixmap {
-        made(24, 39) { m in
-            m.rect(2, 2, 20, 35, side); m.rect(2, 2, 20, 8, 0xf2c14e); m.rect(3, 3, 18, 6, 0x22284a)
-            m.rect(4, 11, 16, 11, 0x15182f); m.rect(2, 23, 20, 4, deck); m.rect(5, 22, 2, 3, 0xe8505b); m.rect(13, 24, 2, 1, 0x7fe0c0); m.rect(16, 24, 2, 1, 0xf2c14e); m.rect(8, 30, 8, 4, foot)
-        }
+    static let arcade = made(24, 39) { m in
+        m.rect(2, 2, 20, 35, 0x9a6238); m.rect(2, 2, 20, 8, 0xf2c14e); m.rect(3, 3, 18, 6, 0x22284a)
+        m.rect(4, 11, 16, 11, 0x15182f); m.rect(2, 23, 20, 4, 0x3fa0c8); m.rect(5, 22, 2, 3, 0xe8505b); m.rect(13, 24, 2, 1, 0x7fe0c0); m.rect(16, 24, 2, 1, 0xf2c14e); m.rect(8, 30, 8, 4, 0x5f3722)
     }
     /// The machine's little picture, running while someone plays, and the best score on top.
     static func machine(_ m: Pixmap, _ x: Int, _ top: Int, busy: Bool, best: Int?, _ t: Double) {
@@ -765,35 +743,31 @@ enum OfficePlayArt {
     // MARK: Pet
 
     enum PetPose: Hashable { case walk(Int), eat(Int), sit(Int), sleep }
-    private struct PetKey: Hashable { let pose: PetPose, dog: Bool, left: Bool }
+    private struct PetKey: Hashable { let pose: PetPose, left: Bool }
     private static var petCache: [PetKey: Pixmap] = [:]
 
     /// 22 × 18; feet on the bottom line but one.
-    static func pet(_ pose: PetPose, dog: Bool, left: Bool) -> Pixmap {
-        let key = PetKey(pose: pose, dog: dog, left: left)
+    static func pet(_ pose: PetPose, left: Bool) -> Pixmap {
+        let key = PetKey(pose: pose, left: left)
         if let hit = petCache[key] { return hit }
-        let coat = dog ? 0xfff4e4 : 0xf5a14e, mark = dog ? 0xa8683c : 0xc96f28, light = dog ? 0xffffff : 0xfff0dc, dark = 0x2a1a24
+        let coat = 0xfff4e4, mark = 0xa8683c, light = 0xffffff, dark = 0x2a1a24
         let right = made(22, 18) { m in
             /// The head, its top left at (x, y).
             func head(_ x: Int, _ y: Int, front: Bool, shut: Bool) {
-                if dog {
-                    m.soft(x, y, 9, 8, coat); m.rect(x + (front ? 5 : 2), y, 4, 4, mark)
-                    if front { m.rect(x - 1, y + 1, 2, 5, mark); m.rect(x + 8, y + 1, 2, 5, mark) } else { m.rect(x, y + 1, 3, 6, mark); m.rect(x + 8, y + 4, 3, 3, light) }
-                } else {
-                    m.soft(x, y + 1, 9, 7, coat); m.rect(x, y, 2, 2, coat); m.rect(x + 7, y, 2, 2, coat); m.rect(x + 3, y + 1, 1, 2, mark); m.rect(x + 5, y + 1, 1, 2, mark)
-                }
-                let eyes = front ? [x + 2, x + 6] : dog ? [x + 6] : [x + 4, x + 7]
+                m.soft(x, y, 9, 8, coat); m.rect(x + (front ? 5 : 2), y, 4, 4, mark)
+                if front { m.rect(x - 1, y + 1, 2, 5, mark); m.rect(x + 8, y + 1, 2, 5, mark) } else { m.rect(x, y + 1, 3, 6, mark); m.rect(x + 8, y + 4, 3, 3, light) }
+                let eyes = front ? [x + 2, x + 6] : [x + 6]
                 for e in eyes { m.rect(e, shut ? y + 5 : y + 3, 1, shut ? 1 : 2, dark) }
-                if front { m.rect(x + 3, y + 5, 3, 2, light); m.rect(x + 4, y + 5, 1, 1, dog ? dark : 0xe86a7a) }
-                else if dog { m.rect(x + 10, y + 4, 1, 1, dark) } else { m.rect(x + 6, y + 6, 1, 1, 0xe86a7a) }
+                if front { m.rect(x + 3, y + 5, 3, 2, light); m.rect(x + 4, y + 5, 1, 1, dark) }
+                else { m.rect(x + 10, y + 4, 1, 1, dark) }
             }
             switch pose {
             case .walk(let f), .eat(let f):
                 let eating: Bool = { if case .eat = pose { true } else { false } }()
-                m.soft(4, 9, 11, 5, coat); m.rect(6, 9, 2, 2, mark); m.rect(10, 9, 2, dog ? 3 : 2, mark); m.rect(6, 13, 7, 1, light)
+                m.soft(4, 9, 11, 5, coat); m.rect(6, 9, 2, 2, mark); m.rect(10, 9, 2, 3, mark); m.rect(6, 13, 7, 1, light)
                 let step = eating ? 0 : f
                 for (x, d) in [(4, step), (7, 1 - step), (10, step), (13, 1 - step)] { m.rect(x + (eating ? 0 : d), 14, 2, 2 - (eating ? 0 : d), coat) }
-                if dog { m.rect(2 + f % 2, 6, 2, 4, mark) } else { m.rect(2, 5, 1, 5, mark); m.rect(1 + f, 4, 1, 2, mark); m.rect(3, 9, 1, 1, mark) }
+                m.rect(2 + f % 2, 6, 2, 4, mark)
                 head(eating ? 10 : 10, eating ? 7 + f : 3, front: false, shut: eating)
             case .sit(let f):
                 m.soft(6, 9, 9, 7, coat); m.rect(8, 11, 5, 4, light); m.rect(7, 15, 2, 1, light); m.rect(12, 15, 2, 1, light)
@@ -826,12 +800,10 @@ extension OfficeSounds {
             return s < 0 ? sum : sum + sin(2 * .pi * n.element * s) * exp(-s * 7) * 0.5
         }
     } }
-    static func purr(dog: Bool) {
-        if dog { make("office-yip", 0.2, 0.3) { t, hiss, _ in
-            let s = t < 0.15 ? t : t - 0.15
-            return sin(2 * .pi * (520 + 500 * s) * s) * exp(-s * 26) * 0.8 + hiss * exp(-s * 50) * 0.15
-        } } else { make("office-purr", 0.35, 1.4) { t, _, low in low * 2.4 * (0.35 + 0.65 * pow(abs(sin(.pi * 13 * t)), 2)) * min(1, t * 5) * min(1, (1.4 - t) * 4) } }
-    }
+    static func yip() { make("office-yip", 0.2, 0.3) { t, hiss, _ in
+        let s = t < 0.15 ? t : t - 0.15
+        return sin(2 * .pi * (520 + 500 * s) * s) * exp(-s * 26) * 0.8 + hiss * exp(-s * 50) * 0.15
+    } }
     static func munch() { make("office-munch", 0.22, 1.5) { t, hiss, low in
         let s = t.truncatingRemainder(dividingBy: 0.3)
         return (hiss * 0.35 + low) * exp(-s * 26)

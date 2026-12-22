@@ -441,13 +441,12 @@ extension AppDelegate {
             office.myID = { id(1) }
             office.roster = { people }
             office.sayHi = {}
-            office.savesStyle = false
+            office.savesChoices = false
             office.play.petStays = CGPoint(x: 460, y: 312)
-            office.style = .office
             office.join = { joins.append($0); people[0].room = $0 }
             office.leave = { joins.append(0); people[0].room = 0 }
 
-            // Every seat and standing spot can be reached from the lounge without crossing furniture.
+            // Every seat and standing spot can be reached from the beach without crossing furniture.
             var bad = 0
             for room in 0 ... 3 {
                 for spot in OfficePlan.spots(room) {
@@ -487,7 +486,7 @@ extension AppDelegate {
             run(9)
             check("arrived in room 3", office.walkers[id(2)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true)
 
-            // Me: out of my chair with the keys, through the door, into the lounge.
+            // Me: out of my chair with the keys, through the door, onto the beach.
             office.click(CGPoint(x: 95, y: 215)); run(5)
             check("click on the floor walks there", office.walkers[id(1)].map { hypot($0.position.x - 95, $0.position.y - 215) < 3 } == true && joins.isEmpty)
             office.key(.down, down: true); run(1.2); office.key(.down, down: false); run(0.5)
@@ -524,7 +523,7 @@ extension AppDelegate {
             now = max(now, Date()) + 1
             func fun(_ what: String, _ ok: Bool) { check("fun: " + what, ok) }
             let mate = OfficeStore()
-            mate.savesStyle = false
+            mate.savesChoices = false
             mate.play.petStays = office.play.petStays
             mate.myID = { id(2) }
             var mine = 0, theirs = 0
@@ -600,7 +599,7 @@ extension AppDelegate {
             office.key(.down, down: true); both(0.5); office.key(.down, down: false); both(0.5)
             fun("getting up with the keys", !office.myLie && people[0].room == 0)
             office.click(CGPoint(x: 26, y: 280)); both(6)
-            fun("coffee in the lounge", office.myDrink == "coffee")
+            fun("a coconut on the beach", office.myDrink == "coffee")
             people[0].room = 3; both(9)
             office.click(CGPoint(x: OfficePlan.bed.x, y: OfficePlan.bed.y)); both(8)
             fun("the daybed in room 3", office.myLie && office.walkers[id(1)]?.goal == OfficePlan.bed && mate.walkers[id(1)]?.goal == OfficePlan.bed)
@@ -643,11 +642,10 @@ extension AppDelegate {
             fun("clicking the hoop fetches the ball", office.isHoldingBall && mate.balls[0].holder == id(1))
             let before0 = office.hoopScore
             click(office, 128, 250); both(1.2)
-            for style in OfficeStyle.allCases {
-                office.style = style; office.hourOverride = 12
-                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("hoop-\(style.rawValue).png")) }
+            do {
+                office.hourOverride = 12
+                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("hoop.png")) }
             }
-            office.style = .office
             both(2)
             fun("a basket counts for the team", office.hoopScore > before0 && mate.hoopScore == office.hoopScore && OfficePlan.isOpen(office.balls[0].rest) && office.balls[0].rest == mate.balls[0].rest)
             let scored = office.hoopScore
@@ -668,11 +666,9 @@ extension AppDelegate {
             mate.pick(.rock); both(1.5)
             let mt = now.timeIntervalSinceReferenceDate
             fun("paper beats rock on both screens", office.duel(id(1), mt)?.result == 1 && office.duel(id(2), mt)?.result == -1 && mate.duel(id(1), mt)?.result == 1 && mate.duel(id(2), mt)?.move == .rock && office.note?.hasPrefix("You win") == true && office.prompt == nil && mate.prompt == nil)
-            for style in OfficeStyle.allCases {
-                office.style = style
-                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("rps-\(style.rawValue).png")) }
+            do {
+                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("rps.png")) }
             }
-            office.style = .office
             both(5)
             fun("then it's over", office.duel(id(1), now.timeIntervalSinceReferenceDate) == nil && office.note == nil)
             office.offerGame(to: id(2)); both(4); office.pick(.rock); both(0.3); mate.dismissPrompt(); both(0.3)
@@ -701,11 +697,9 @@ extension AppDelegate {
             fun("petting shows for both", office.play.pet.act == 1 && mate.play.pet.act == 1)
             office.carePet(2); both(1)
             fun("feeding shows for both", { if case .eat = mate.petPose(now.timeIntervalSinceReferenceDate) { true } else { false } }())
-            for style in OfficeStyle.allCases {
-                office.style = style
-                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pet-\(style.rawValue).png")) }
+            do {
+                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pet.png")) }
             }
-            office.style = .office
             click(office, office.play.pet.position.x, office.play.pet.position.y - 7); office.callPet()
             people[0].room = 1; both(14)
             fun("it follows me into a room, on both screens", office.petZone == 1 && mate.petZone == 1 && mate.petFollows == id(1))
@@ -828,27 +822,26 @@ extension AppDelegate {
             await hear(0, 0, 0.3); fun("stopping it", deck.heard == nil)
             OfficeSounds.isOn = false
 
-            // Round three: campfire, fishing, sandcastle, swimming, and their office twins.
+            // Round three: campfire, fishing, sandcastle, swimming.
             for i in people.indices.dropFirst(2) { people[i].target = nil; people[i].lie = false }
             people[0].room = 0; people[1].room = 0; office.prompt = nil; mate.prompt = nil; both(12); joins = []
             let every = OfficeActivity.allCases.flatMap(\.spots)
             fun("spots older versions understand", every.allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == 0 })
-            fun("and that can be reached, in both looks", [true, false].allSatisfy { island in every.allSatisfy { to in
-                let way = OfficePlan.path(from: OfficePlan.ballHome(0), to: to, island: island)
-                return way.last.map { hypot($0.x - to.x, $0.y - to.y) < 1 } ?? false } })
+            fun("and that can be reached", every.allSatisfy { to in
+                let way = OfficePlan.path(from: OfficePlan.ballHome(0), to: to, clear: true)
+                return way.last.map { hypot($0.x - to.x, $0.y - to.y) < 1 } ?? false })
             @MainActor func portrait(_ name: String) {
-                for s in [office, mate] {
+                do {
+                    let s = office
                     s.hourOverride = 21
-                    if let image = s.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("relax-\(name)-\(s.style.rawValue).png")) }
+                    if let image = s.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("relax-\(name).png")) }
                     s.hourOverride = nil
                 }
             }
             @MainActor func acts(_ s: OfficeStore, _ who: Int) -> OfficeActivity? { s.effects[id(who)]?.act }
             @MainActor func reach(_ act: OfficeActivity) { office.start(act); mate.start(act); both(9) }
-            // Each of us in our own look: the same thing underneath.
-            office.style = .island; mate.style = .office
             click(office, 280, 312); click(mate, 280, 312); both(9)
-            fun("both at the fire, or the snack table, on both screens", acts(office, 1) == .fire && acts(office, 2) == .fire && acts(mate, 1) == .fire && acts(mate, 2) == .fire && office.myTarget != mate.myTarget)
+            fun("both at the fire, on both screens", acts(office, 1) == .fire && acts(office, 2) == .fire && acts(mate, 1) == .fire && acts(mate, 2) == .fire && office.myTarget != mate.myTarget)
             portrait("fire")
             fun("the marshmallow is toasting, and my teammate sees it", office.doing?.item == "toast" && mate.effects[id(1)]?.item == "toast")
             office.toast(); both(6.5); office.eat(); both(0.2)
@@ -886,13 +879,13 @@ extension AppDelegate {
             both(OfficeActivity.castleStands - 8)
             for _ in 0 ..< 600 where office.castle(now.timeIntervalSinceReferenceDate).falling == nil { both(1.0 / 30) }
             both(0.9); portrait("castle-falls"); both(3)
-            fun("then the wave takes it (or it topples) and it can be built again", office.castle(now.timeIntervalSinceReferenceDate).level == 0 && { office.build(); return mate.castle(now.timeIntervalSinceReferenceDate).level == 1 }())
+            fun("then the wave takes it and it can be built again", office.castle(now.timeIntervalSinceReferenceDate).level == 0 && { office.build(); return mate.castle(now.timeIntervalSinceReferenceDate).level == 1 }())
             office.receive(OfficeSignal(kind: "set", from: id(5), record: OfficeRecord(key: "castle", n: 900, by: id(5), v: [40, 1], who: nil)))
             fun("nonsense about the castle ignored", office.castle(now.timeIntervalSinceReferenceDate).level == 1)
             both(OfficeActivity.castleFades + 2); fun("left alone, it wears away", office.castle(now.timeIntervalSinceReferenceDate).level == 0)
 
             reach(.swim)
-            fun("in the water on mine, in the ball pit on my teammate's", office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && office.isSwimming(id(2), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == .swim && !mate.isSwimming(id(1), now.timeIntervalSinceReferenceDate))
+            fun("in the water, on both screens", office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && office.isSwimming(id(2), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == .swim && mate.isSwimming(id(1), now.timeIntervalSinceReferenceDate))
             office.splash(); both(0.3); fun("a splash is seen by both", mate.effects[id(1)]?.item == "splash"); portrait("swim")
             office.click(CGPoint(x: 240, y: 300)); both(6)
             fun("clicking the sand gets me out", office.doing == nil && !office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == nil)
@@ -900,17 +893,17 @@ extension AppDelegate {
             fun("moving to a room ends it", office.doing == nil && acts(mate, 1) == nil)
             fun("none of round three joined a call", joins.isEmpty)
             var shoulders = 0
-            for island in [true, false] {
-                office.style = island ? .island : .office; people[0].room = 0; both(9)
+            do {
+                people[0].room = 0; both(9)
                 for to in [CGPoint(x: 60, y: 336), CGPoint(x: 540, y: 310), CGPoint(x: 280, y: 296), CGPoint(x: 280, y: 352), CGPoint(x: 540, y: 350)] {
                     office.click(to)
-                    for _ in 0 ..< 240 { both(1.0 / 30); if let p = office.walkers[id(1)]?.position, !OfficePlan.isFree(p, island) { shoulders += 1 } }
+                    for _ in 0 ..< 240 { both(1.0 / 30); if let p = office.walkers[id(1)]?.position, !OfficePlan.isFree(p) { shoulders += 1 } }
                 }
             }
-            fun("I walk round the furniture, not through it (\(shoulders) frames of 2400 touching the margin)", shoulders <= 3)
-            office.style = .office; mate.doing = nil
+            fun("I walk round the furniture, not through it (\(shoulders) frames of 1200 touching the margin)", shoulders <= 3)
+            mate.doing = nil
 
-            // One picture with everything going on, in both looks.
+            // One picture with everything going on.
             people[0].room = 1; people[1].room = 1; both(9)
             people[2].room = 1; people[2].drink = "water"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
             people[6].lie = true; people[6].target = OfficePlan.spots(0)[1].point; people[7].room = 0; people[7].drink = "coffee"; people[7].target = CGPoint(x: 240, y: 334)
@@ -919,15 +912,14 @@ extension AppDelegate {
             for i in [3, 4, 5] { people[i].reactN += 1 }
             office.react(.five); both(0.5)
             office.hover(CGPoint(x: l1 + 37, y: 225))
-            for style in OfficeStyle.allCases {
-                office.style = style
+            do {
                 office.hourOverride = 12
                 if let image = office.picture(now: now) {
-                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("fun-\(style.rawValue).png"))
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("fun.png"))
                 }
             }
             office.hover(nil)
-            office.style = .office; office.hourOverride = nil
+            office.hourOverride = nil
             office.prompt = .asked(id(2))
             // The party on the real window (its lights aren't part of the picture).
             office.roster = { people }
@@ -947,19 +939,13 @@ extension AppDelegate {
             try? await Task.sleep(for: .seconds(1.5))
             await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("office-moving.png"))
 
-            // The island: the same people in the same places, at four times of day.
-            let before = office.walkers.mapValues(\.goal)
-            office.style = .island
+            // At four times of day.
             people[8].room = 0
             for (name, hour) in [("morning", 7.0), ("day", 12), ("sunset", 18.5), ("night", 23)] {
                 office.hourOverride = hour
                 try? await Task.sleep(for: .seconds(1))
                 await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("island-\(name).png"))
             }
-            check("same places on the island", office.walkers.allSatisfy { $0.key == people[8].id || before[$0.key] == $0.value.goal })
-            let islandBegan = Date()
-            for n in 0 ..< 60 { _ = office.picture(now: Date() + Double(n) / 30) }
-            print(String(format: "OFFICE-SELFTEST one island picture takes %.1f ms", Date().timeIntervalSince(islandBegan) / 60 * 1000))
             office.hourOverride = nil
             // For comparing with the Windows app: the island without people, at a fixed moment.
             for hour in [7, 12, 18.5, 23] {
@@ -979,7 +965,6 @@ extension AppDelegate {
 
             // The preview: rooms are pretend calls, and teammates play along.
             OfficeSounds.isOn = true
-            office.style = .office
             @MainActor func enter(_ n: Int) { people[0].room = n; team.call = n == 0 ? nil : CallState(room: "preview", number: n, connected: [], isConnecting: false) }
             office.join = { enter($0) }
             office.leave = { enter(0) }

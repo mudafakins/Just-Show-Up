@@ -185,8 +185,14 @@ enum IslandScenery {
 
     // MARK: Furniture, at the same spots as the office's
 
-    static let props: [OfficeScenery.Prop] = {
-        typealias Prop = OfficeScenery.Prop
+    struct Prop {
+        let picture: Pixmap; let x: Int, top: Int, y: Int
+        /// What it's for, if you can click it.
+        var use: Use?
+        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop, music(Int), arcade, relax(OfficeActivity) }
+    }
+
+    static let props: [Prop] = {
         var all: [Prop] = []
         for room in 1 ... 3 {
             let x = OfficePlan.left(room)
@@ -195,10 +201,10 @@ enum IslandScenery {
                 for s in [17, 51] { all.append(Prop(picture: cushion(room, s == 17), x: x + d.0 + s - 10, top: d.1 - 11, y: d.1 - 4)) }
             }
             for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : OfficePlayArt.beachArcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
+            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : OfficePlayArt.arcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
             all.append(Prop(picture: OfficePlayArt.boombox, x: x + 77, top: 49, y: 85, use: .music(room)))
             all.append(Prop(picture: jug, x: x + 25, top: 206, y: 243, use: .drink(room)))
-            all.append(Prop(picture: OfficePlayArt.lantern, x: x + 1, top: 35, y: 77, use: .lamp(room)))
+            all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 35, y: 77, use: .lamp(room)))
             all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
             if room == 3 {
                 all.append(Prop(picture: hammock, x: x + 128, top: 206, y: 244, use: .bed))
@@ -215,7 +221,7 @@ enum IslandScenery {
         all.append(Prop(picture: Pixmap(1, 1), x: 500, top: 340, y: 343, use: .relax(.castle)))
         all.append(Prop(picture: OfficePlayArt.boombox, x: 421, top: 255, y: 291, use: .music(0)))
         all.append(Prop(picture: boards, x: 484, top: 256, y: 293))
-        all.append(Prop(picture: OfficePlayArt.beachHoop, x: 111, top: 232, y: 297, use: .hoop))
+        all.append(Prop(picture: OfficePlayArt.hoop, x: 111, top: 232, y: 297, use: .hoop))
         all.append(Prop(picture: drinks, x: 0, top: 252, y: 297, use: .drink(0)))
         all.append(Prop(picture: coolBox, x: 512, top: 262, y: 297))
         all.append(Prop(picture: palm(false), x: -34, top: 74, y: 300))

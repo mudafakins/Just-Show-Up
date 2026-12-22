@@ -2,16 +2,16 @@ import Foundation
 
 // Things to do in the virtual office: get a drink, pass a ball round, lie down, and
 // react. Each person says what they're doing in their own office message; only the balls
-// are shared, one for each room and one for the lounge.
+// are shared, one for each room and one for the beach.
 
 /// Something in the office you can click.
 enum OfficeThing: Hashable {
-    /// The water in a room, or the lounge's coffee (coconuts on the beach).
+    /// The water in a room, or the beach's coconuts.
     case drink(Int)
     case ball(Int)
     /// Someone to throw the ball to.
     case person(UUID)
-    /// A place in the lounge to stretch out, by its number in `OfficePlan.spots(0)`.
+    /// A deck chair to doze in, by its number in `OfficePlan.spots(0)`.
     case seat(Int)
     /// Room 3's daybed, or the hammock on the island.
     case bed
@@ -20,7 +20,7 @@ enum OfficeThing: Hashable {
     case hoop, pet
     /// Someone to play rock paper scissors with.
     case play(UUID)
-    /// A room's whiteboard, a room's music player (0 is the lounge's), and room 3's arcade machine.
+    /// A room's whiteboard, a room's music player (0 is the beach's), and room 3's arcade machine.
     case board(Int), music(Int), arcade
     /// See OfficeRelax.swift
     case relax(OfficeActivity)
@@ -139,27 +139,17 @@ enum OfficeSounds {
 enum OfficeFunArt {
     private static let ink = 0x1a1830
 
-    static func ball(_ m: Pixmap, _ x: Int, _ y: Int, beach: Bool, turn: Int) {
-        m.ellipse(x, y, 6, 6, ink); m.ellipse(x, y, 5, 5, beach ? 0xfff4e0 : 0xff8a3d)
+    static func ball(_ m: Pixmap, _ x: Int, _ y: Int, turn: Int) {
+        m.ellipse(x, y, 6, 6, ink); m.ellipse(x, y, 5, 5, 0xfff4e0)
         let k = turn % 3 - 1
-        if beach {
-            m.rect(x - 1 + k * 2, y - 4, 2, 9, 0xe8505b); m.rect(x - 4, y - 1 + k, 3, 3, 0xffd873); m.rect(x + 2, y - 1 - k, 3, 3, 0x3fa0c8)
-        } else {
-            m.rect(x + k * 2, y - 4, 1, 9, 0xb4501f); m.rect(x - 4, y + k, 9, 1, 0xb4501f)
-        }
+        m.rect(x - 1 + k * 2, y - 4, 2, 9, 0xe8505b); m.rect(x - 4, y - 1 + k, 3, 3, 0xffd873); m.rect(x + 2, y - 1 - k, 3, 3, 0x3fa0c8)
         m.rect(x - 3, y - 3, 2, 1, 0xffffff, 0.8)
     }
 
     /// A cup with its top left at (x, y): 6 by 8 with its outline.
-    static func cup(_ m: Pixmap, _ x: Int, _ y: Int, _ kind: String, island: Bool, _ t: Double) {
-        if kind == "coffee", island {
+    static func cup(_ m: Pixmap, _ x: Int, _ y: Int, _ kind: String) {
+        if kind == "coffee" { // a coconut; "coffee" is what older versions pour here
             m.soft(x - 1, y, 8, 8, ink); m.soft(x, y + 1, 6, 6, 0x8a5a34); m.rect(x + 1, y + 1, 4, 2, 0xfff4e0); m.rect(x + 4, y - 3, 1, 4, 0xe8505b)
-        } else if kind == "coffee" {
-            m.rect(x, y, 6, 7, ink); m.rect(x + 1, y + 1, 4, 5, 0xffffff); m.rect(x + 1, y + 1, 4, 1, 0x7a4a2a)
-            for i in 0 ..< 2 {
-                let up = (t * 0.9 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
-                m.rect(x + 1 + i * 2 + (up > 0.5 ? 1 : 0), y - 1 - Int(up * 6), 1, 2, 0xffffff, 0.7 * (1 - up))
-            }
         } else {
             m.rect(x, y, 6, 7, ink); m.rect(x + 1, y + 1, 4, 5, 0xd8f3ff); m.rect(x + 1, y + 3, 4, 3, 0x5fb8ea)
         }
