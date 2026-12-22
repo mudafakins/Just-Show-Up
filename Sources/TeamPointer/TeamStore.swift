@@ -123,6 +123,15 @@ final class TeamStore: ObservableObject {
     private var handTalkStarted: Date?
     private var handTalkCheck: Task<Void, Never>?
     private var isSelfSpeaking = false
+    private var lastSelfSpoke = Date.distantPast
+
+    /// What each teammate last said about themselves for the virtual office.
+    private var officeInfo: [UUID: OfficeSignal] = [:]
+    /// Someone has their office open until then; otherwise I keep quiet.
+    private var officeWatchedUntil = Date.distantPast
+    private var officeTask: Task<Void, Never>?
+    private var officeTimer: Timer?
+    private var officeSent: OfficeSignal?
 
     private let client: SupabaseClient?
     private var teamID: UUID?
@@ -182,6 +191,14 @@ final class TeamStore: ObservableObject {
             guard let self else { return }
             // Someone else flipped: show it without stealing focus from what I'm doing.
             GamesWindow.shared.show(self.games, activate: false)
+        }
+        games.office.myID = { [weak self] in self?.me?.id }
+        games.office.roster = { [weak self] in self?.officeRoster() ?? [] }
+        games.office.join = { [weak self] in self?.joinRoom($0) }
+        games.office.leave = { [weak self] in self?.leaveRoom() }
+        games.office.sayHi = { [weak self] in
+            guard let self, let me = self.me else { return }
+            self.sendOffice(OfficeSignal(kind: "hi", from: me.id))
         }
         engine.onGame = { [weak self] data, user in self?.games.receive(data, from: user) }
 
@@ -524,6 +541,16 @@ final class TeamStore: ObservableObject {
             }
         }
 
+        let office = channel.broadcastStream(event: "office")
+        officeTask = Task { [weak self] in
+            for await message in office {
+                guard let payload = message["payload"]?.objectValue,
+                      let signal = try? payload.decode(as: OfficeSignal.self)
+                else { continue }
+                self?.receiveOffice(signal)
+            }
+        }
+
         do {
             try await channel.subscribeWithError()
             try await channel.track(PresenceState(userID: userID.uuidString.lowercased(), room: nil))
@@ -537,6 +564,10 @@ final class TeamStore: ObservableObject {
         presenceTask = nil
         signalTask?.cancel()
         signalTask = nil
+        officeTask?.cancel()
+        officeTask = nil
+        officeInfo = [:]
+        officeWatchedUntil = .distantPast
         if let channel = presenceChannel {
             await channel.untrack()
             await client?.realtimeV2.removeChannel(channel)
@@ -590,6 +621,7 @@ final class TeamStore: ObservableObject {
         }
 
         onlineIDs = Set(connections.keys)
+        officeInfo = officeInfo.filter { onlineIDs.contains($0.key) }
         var rooms: [UUID: Int] = [:]
         for (id, refs) in connections {
             // If any of their connections says it is in a room, show them there.
@@ -890,6 +922,7 @@ final class TeamStore: ObservableObject {
 
     private func clearHands() {
         hands = [:]
+        isSelfSpeaking = false
         handTalkCheck?.cancel()
         handTalkStarted = nil
     }
@@ -916,6 +949,7 @@ final class TeamStore: ObservableObject {
 
     /// Talking for about 2½ seconds in total (not a cough or an "mm-hm") lowers my hand.
     func selfSpeakingChanged(_ on: Bool) {
+        if on || isSelfSpeaking { lastSelfSpoke = Date() }
         isSelfSpeaking = on
         guard isHandRaised else { return }
         if on {
@@ -933,6 +967,81 @@ final class TeamStore: ObservableObject {
             handTalkStarted = nil
             handTalkCheck?.cancel()
         }
+    }
+
+    // MARK: Virtual office
+    //
+    // Presence says who's online and in which room. The rest (talking, muted, where
+    // someone wandered to) is sent on the team channel, and only while somebody has
+    // their office open: an open office says "hi" every 20 seconds.
+
+    private func officeRoster() -> [OfficePerson] {
+        var people: [OfficePerson] = []
+        if let me {
+            let mine = myOfficeSignal(me)
+            people.append(OfficePerson(id: me.id, name: me.name, shirt: Self.shirts[me.colorIndex % Self.shirts.count], room: call?.number ?? 0,
+                                       talking: mine.talking == true, muted: mine.muted == true, dnd: doNotDisturb,
+                                       hand: mine.hand == true, sharing: isSharingScreen))
+        }
+        for t in teammates where t.isOnline {
+            let info = officeInfo[t.id], room = room(of: t) ?? 0, withMe = isInMyRoom(t)
+            people.append(OfficePerson(
+                id: t.id, name: t.name.components(separatedBy: " ").first ?? t.name,
+                shirt: Self.shirts[t.colorIndex % Self.shirts.count], room: room,
+                // In my own room the call itself knows best.
+                talking: room > 0 && (withMe ? speaking.contains(t.id) : info?.talking == true),
+                muted: room > 0 && info?.muted == true, dnd: info?.dnd == true,
+                hand: room > 0 && (withMe ? hands[t.id] != nil : info?.hand == true),
+                sharing: room > 0 && (withMe ? sharingTeammates.contains(t.id) : info?.sharing == true),
+                target: info?.target
+            ))
+        }
+        return people
+    }
+
+    /// Shirt colours matching `Teammate.palette`.
+    private static let shirts = [0xff5c8a, 0xff9f43, 0x4cc26a, 0x3fb8c4, 0x4d8dff, 0xa46bf5, 0xf7d046, 0xf2545b]
+
+    private func myOfficeSignal(_ me: Teammate) -> OfficeSignal {
+        let spot = games.office.myTarget
+        // Held a moment, so gaps between words don't flicker.
+        let talking = call != nil && !isMuted && (isSelfSpeaking || Date().timeIntervalSince(lastSelfSpoke) < 0.6)
+        return OfficeSignal(kind: "me", from: me.id, x: spot.map { ($0.x * 10).rounded() / 10 }, y: spot.map { ($0.y * 10).rounded() / 10 },
+                            talking: talking, muted: call != nil && isMuted, dnd: doNotDisturb, hand: isHandRaised, sharing: isSharingScreen)
+    }
+
+    func receiveOffice(_ signal: OfficeSignal) {
+        guard let me, signal.from != me.id else { return }
+        if signal.kind == "me" {
+            officeInfo[signal.from] = signal
+        } else if signal.kind == "hi" {
+            officeWatchedUntil = Date().addingTimeInterval(45)
+            officeSent = nil
+            guard officeTimer == nil else { return }
+            // While someone watches: say so when anything about me changes, 8 times a second at most.
+            let timer = Timer(timeInterval: 1.0 / 8, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.officeTick() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            officeTimer = timer
+        }
+    }
+
+    private func officeTick() {
+        guard Date() < officeWatchedUntil, let me else {
+            officeTimer?.invalidate()
+            officeTimer = nil
+            return
+        }
+        let now = myOfficeSignal(me)
+        guard now != officeSent else { return }
+        officeSent = now
+        sendOffice(now)
+    }
+
+    private func sendOffice(_ signal: OfficeSignal) {
+        guard let channel = presenceChannel else { return }
+        Task { try? await channel.broadcast(event: "office", message: signal) }
     }
 
     // MARK: Screen sharing

@@ -107,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         runStyleSelfTestIfAsked()
         runGamesSelfTestIfAsked()
         runHandsSelfTestIfAsked()
+        runOfficeSelfTestIfAsked()
         #endif
         #if DEBUG
         RingSelfTest.runIfAsked(team: team)
@@ -417,6 +418,105 @@ extension AppDelegate {
                 print("GAMES-SELFTEST tennis side B drew without crashing")
             }
             exit(0)
+        }
+    }
+
+    /// Fills the office with pretend teammates (nothing is sent to the real team), checks
+    /// seats, paths, doors and clicks, and saves pictures.
+    @MainActor func runOfficeSelfTestIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--office-selftest"), i + 1 < args.count else { return }
+        let folder = URL(fileURLWithPath: args[i + 1])
+        let demo = args.contains("--stay")
+        Task { @MainActor in
+            func check(_ what: String, _ ok: Bool) { print("OFFICE-SELFTEST \(ok ? "ok  " : "FAIL") \(what)") }
+            func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "%08X-1111-4111-8111-%012X", n &* 0x9E3779, n))! }
+            let office = team.games.office
+            var people = ["Me", "Akshat", "Shazz", "Aakriti", "Yamla", "Anshika", "Ajeeb", "Noor", "Dev"].enumerated().map { n, name in
+                OfficePerson(id: id(n + 1), name: name, shirt: [0xff5c8a, 0x4d8dff, 0xff9f43, 0xa46bf5, 0xf7d046, 0x4cc26a, 0xf2545b, 0x3fb8c4, 0x4cc26a][n],
+                             room: [1, 1, 1, 1, 2, 2, 0, 0, 0][n])
+            }
+            people[1].talking = true; people[2].hand = true; people[3].muted = true; people[4].sharing = true; people[6].dnd = true
+            var joins: [Int] = []
+            office.myID = { id(1) }
+            office.roster = { people }
+            office.sayHi = {}
+            office.join = { joins.append($0); people[0].room = $0 }
+            office.leave = { joins.append(0); people[0].room = 0 }
+
+            // Every seat and standing spot can be reached from the lounge without crossing furniture.
+            var bad = 0
+            for room in 0 ... 3 {
+                for spot in OfficePlan.spots(room) {
+                    var at = CGPoint(x: 280, y: 316)
+                    let way = OfficePlan.path(from: at, to: spot.point)
+                    for (n, p) in way.enumerated() {
+                        let last = n == way.count - 1
+                        if !(last ? hypot(p.x - at.x, p.y - at.y) < 24 || OfficePlan.clearLine(at, p) : OfficePlan.clearLine(at, p)) { bad += 1 }
+                        at = p
+                    }
+                    if at != spot.point { bad += 1 }
+                }
+            }
+            check("paths to every spot (\(bad) bad)", bad == 0)
+            let placed = OfficeStore.places(people), shuffled = OfficeStore.places(people.shuffled())
+            check("same seating whatever the order", people.allSatisfy { placed[$0.id]?.point == shuffled[$0.id]?.point })
+            check("no shared seats", Set(placed.values.map { "\($0.point)" }).count == people.count)
+
+            GamesWindow.shared.show(team.games)
+            team.games.tab = .office
+            try? await Task.sleep(for: .seconds(1.2))
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("office.png"))
+            office.stop() // from here the test moves time itself
+
+            var now = Date()
+            @MainActor func run(_ seconds: Double) { for _ in 0 ..< Int(seconds * 30) { now += 1.0 / 30; office.step(now: now) } }
+            office.step(now: now)
+            // Someone changes rooms: they walk, and arrive at a chair there.
+            people[1].room = 3
+            run(1)
+            check("walking, not jumping", office.walkers[id(2)]?.isWalking == true)
+            run(9)
+            check("arrived in room 3", office.walkers[id(2)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true)
+
+            // Me: out of my chair with the keys, through the door, into the lounge.
+            office.click(CGPoint(x: 95, y: 215)); run(5)
+            check("click on the floor walks there", office.walkers[id(1)].map { hypot($0.position.x - 95, $0.position.y - 215) < 3 } == true && joins.isEmpty)
+            office.key(.down, down: true); run(1.2); office.key(.down, down: false); run(0.5)
+            check("walking out of the door leaves the room", joins == [0] && people[0].room == 0)
+            office.key(.up, down: true); run(1.2); office.key(.up, down: false); run(0.5)
+            check("walking back in joins it", joins == [0, 1])
+            office.key(.left, down: true); run(4); office.key(.left, down: false)
+            check("walls stop me", office.walkers[id(1)].map { OfficePlan.isOpen($0.position) && $0.position.x > 5 } == true && joins == [0, 1])
+            office.click(CGPoint(x: 280, y: 90)); run(8)
+            check("clicking room 2 joins it once", joins == [0, 1, 2] && office.walkers[id(1)].map { OfficePlan.room(at: $0.position) == 2 } == true)
+            // Joining from the main panel instead: my old spot is forgotten.
+            people[0].room = 3; run(9)
+            check("moved by the panel: I walk to a chair in room 3", office.walkers[id(1)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true && office.myTarget == nil)
+
+            // A teammate's shared spot, sent as the app sends it; and nonsense is ignored.
+            let sent = try! JSONEncoder().encode(OfficeSignal(kind: "me", from: id(5), x: 280, y: 215, talking: true))
+            people[4].target = try! JSONDecoder().decode(OfficeSignal.self, from: sent).target
+            run(6)
+            check("teammate walks to the spot they sent", office.walkers[id(5)].map { hypot($0.position.x - 280, $0.position.y - 215) < 2 } == true)
+            check("off-map spot ignored", OfficeSignal(kind: "me", from: id(5), x: 9999, y: -4).target == nil)
+            people[4].target = CGPoint(x: 280, y: 20); run(6)
+            check("spot inside a wall ignored", office.walkers[id(5)]?.isSeated == true)
+            people += (20 ..< 34).map { OfficePerson(id: id($0), name: "P\($0)", shirt: 0x4d8dff, room: 2) }
+            run(12)
+            check("a crowded room still works", people.allSatisfy { office.walkers[$0.id] != nil })
+            people.removeLast(14)
+
+            let began = Date()
+            for n in 0 ..< 60 { _ = office.picture(now: now + Double(n) / 30) }
+            print(String(format: "OFFICE-SELFTEST one picture takes %.1f ms", Date().timeIntervalSince(began) / 60 * 1000))
+
+            office.start()
+            try? await Task.sleep(for: .seconds(0.3))
+            people[0].room = 2; people[1].room = 1; people[3].sharing = true; people[8].room = 3
+            try? await Task.sleep(for: .seconds(1.5))
+            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("office-moving.png"))
+            if !demo { exit(0) }
         }
     }
 

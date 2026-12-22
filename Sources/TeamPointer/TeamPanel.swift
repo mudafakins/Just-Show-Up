@@ -325,7 +325,7 @@ private struct Header: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
-                .help("Games: coin flip and ping pong")
+                .help("Games: coin flip, ping pong, tennis and the office")
 
                 Button { team.isShowingSoundboard.toggle() } label: {
                     Image(systemName: "music.quarternote.3")
