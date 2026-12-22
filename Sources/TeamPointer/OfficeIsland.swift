@@ -195,7 +195,8 @@ enum IslandScenery {
                 for s in [17, 51] { all.append(Prop(picture: cushion(room, s == 17), x: x + d.0 + s - 10, top: d.1 - 11, y: d.1 - 4)) }
             }
             for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : boards, x: x + 3, top: 206, y: 243))
+            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : OfficePlayArt.beachArcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
+            all.append(Prop(picture: OfficePlayArt.boombox, x: x + 77, top: 49, y: 85, use: .music(room)))
             all.append(Prop(picture: jug, x: x + 25, top: 206, y: 243, use: .drink(room)))
             all.append(Prop(picture: OfficePlayArt.lantern, x: x + 1, top: 35, y: 77, use: .lamp(room)))
             all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
@@ -209,6 +210,8 @@ enum IslandScenery {
             all.append(Prop(picture: parasol(i), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
             all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i)))
         }
+        all.append(Prop(picture: OfficePlayArt.boombox, x: 421, top: 255, y: 291, use: .music(0)))
+        all.append(Prop(picture: boards, x: 484, top: 256, y: 293))
         all.append(Prop(picture: OfficePlayArt.beachHoop, x: 111, top: 232, y: 297, use: .hoop))
         all.append(Prop(picture: drinks, x: 0, top: 252, y: 297, use: .drink(0)))
         all.append(Prop(picture: coolBox, x: 512, top: 262, y: 297))

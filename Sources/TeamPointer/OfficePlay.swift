@@ -21,10 +21,12 @@ struct OfficeRecord: Codable, Equatable {
 
     /// Only things this version knows, with values that make sense.
     var isSane: Bool {
-        guard n > 0, n < 1_000_000_000, v.allSatisfy({ $0.isFinite && $0 >= 0 && $0 < 1_000_000_000 }) else { return false }
+        guard n > 0, n < 1_000_000_000, v.allSatisfy({ $0.isFinite && $0 >= 0 && $0 < 10_000_000_000 }) else { return false }
         switch key {
         case "light1", "light2", "light3": return v.count == 3
         case "hoop": return v.count == 2 && v[0] < 100_000
+        case "music0", "music1", "music2", "music3": return v.count == 2 && v[0] <= Double(OfficeTune.all.count) && v[0] == v[0].rounded()
+        case "arcade": return v == [Double(n)] && n < 1_000_000 && who != nil
         case "pet": return v.count == 4 && OfficePlan.isOpen(CGPoint(x: v[1], y: v[2]))
         default: return false
         }
@@ -37,7 +39,11 @@ enum OfficePrompt: Equatable {
     /// My move against someone I'm challenging, or someone who challenged me.
     case pick(UUID), asked(UUID)
     case waiting(UUID)
+    case music
 }
+
+/// What's open over the office.
+enum OfficeScreen: Equatable { case board(Int), arcade }
 
 enum OfficeMove: Int, CaseIterable {
     case rock, paper, scissors
@@ -109,6 +115,8 @@ struct OfficePlayState {
     var pet = OfficePet()
     /// Pet or feed it once I'm there.
     var petPlan: Int?
+    /// Which music player the bar is about.
+    var musicZone = 0
     struct Challenge { var game: String, with: UUID, mine: OfficeMove?, incoming: Bool, until: Double }
     var challenge: Challenge?
     struct Reveal { var a: UUID, b: UUID, first: OfficeMove, second: OfficeMove, since: Double }
@@ -117,6 +125,13 @@ struct OfficePlayState {
     var noteUntil = 0.0
     /// How strong each room's party lights are now, 0 to 1.
     var party = [0.0, 0, 0, 0]
+    // Whiteboards: 1 to 3 are the rooms'.
+    var boards = [OfficeBoard](repeating: OfficeBoard(), count: 4)
+    struct Pen { var room: Int, id: String, sent: Int, sentAt: Double }
+    var pen: Pen?
+    // The arcade
+    var run = RooftopRun(seed: .random(in: 1 ... .max))
+    var runStep = 0.0, runEnded = 0.0, beatBest = false, arcadeHeld = false
     /// The self-test keeps the pet out of its way.
     var petStays: CGPoint?
     /// The dice, so the self-test can load them.
@@ -133,6 +148,7 @@ extension OfficeStore {
         case "ball": receiveBall(s)
         case "set": receiveRecord(s)
         case "rps": receiveGame(s)
+        case "board": receiveBoard(s)
         default: break
         }
     }
@@ -144,7 +160,7 @@ extension OfficeStore {
         func mine(_ by: UUID?) -> Bool { by.map { $0 == me || $0 == hi.from || !isOnline($0) } ?? false }
         let moved = zip(balls, hi.balls ?? []).filter { $0.n > $1 && mine($0.by) }.map { ballSignal($0.0, from: me, still: true) }
         guard let known = hi.records else { return moved }
-        return moved + play.records.values.filter { $0.n > known[$0.key] ?? 0 && mine($0.by) }.map { OfficeSignal(kind: "set", from: me, still: true, record: $0) }
+        return moved + missedBoards(hi.boards ?? [], from: me, mine: mine) + play.records.values.filter { $0.n > known[$0.key] ?? 0 && mine($0.by) }.map { OfficeSignal(kind: "set", from: me, still: true, record: $0) }
     }
 
     func change(_ key: String, _ v: [Double], who: UUID? = nil) {
@@ -182,6 +198,22 @@ extension OfficeStore {
         v[s.rawValue] = 1 - v[s.rawValue]
         change(OfficeRecord.light(room), v)
         OfficeSounds.click()
+    }
+
+    // MARK: Music
+
+    func tune(in zone: Int) -> (tune: Int, started: Double) { play.records["music\(zone)"].map { (Int($0.v[0]), $0.v[1]) } ?? (0, 0) }
+
+    /// Puts a tune on for everyone where I am; 0 stops it.
+    func putOn(_ tune: Int) {
+        change("music\(myRoom)", [Double(tune), clock.timeIntervalSinceReferenceDate.rounded()])
+        OfficeSounds.click()
+    }
+
+    private func playMusic(_ t: Double, _ dt: Double) {
+        let on = tune(in: myRoom), quiet = isMusicMuted || !Sounds.isEnabled || myID() == nil
+        let talking = myRoom > 0 && walkers.values.contains { $0.person.room == myRoom && $0.person.talking }
+        music.play(quiet ? 0 : on.tune, started: on.started, now: t, talking: talking, dt: dt)
     }
 
     // MARK: Basketball
@@ -266,7 +298,7 @@ extension OfficeStore {
         if case .asked(let id) = prompt, let me = myID(), let c = play.challenge {
             send(OfficeSignal(kind: "rps", from: me, to: id, game: c.game, stage: "no"))
         }
-        if prompt != .pet { play.challenge = nil }
+        switch prompt { case .asked, .waiting: play.challenge = nil; default: break }
         prompt = nil
     }
 
@@ -417,6 +449,7 @@ extension OfficeStore {
 
     func playOn(_ t: Double, _ dt: Double, fresh: Bool) {
         movePet(t, dt, fresh: fresh)
+        playMusic(t, dt)
         for room in 1 ... 3 {
             let on = isOn(.party, room) && walkers.values.contains { $0.person.room == room }
             play.party[room] = fresh ? (on ? 1 : 0) : min(1, max(0, play.party[room] + (on ? dt : -dt) * 2))
@@ -432,6 +465,12 @@ extension OfficeStore {
         switch prompt {
         case .pet where petZone != w.person.room: prompt = nil
         case .pick(let id) where walkers[id]?.person.room != w.person.room: prompt = nil
+        case .music where play.musicZone != w.person.room: prompt = nil
+        default: break
+        }
+        switch screen {
+        case .board(let room) where room != w.person.room: screen = nil
+        case .arcade where w.person.room != 3: screen = nil
         default: break
         }
         if let act = play.petPlan {
@@ -449,22 +488,30 @@ extension OfficeStore {
 
     // MARK: What the pointer is on
 
+    /// Where the music players stand: the lounge's, then each room's under its sign.
+    static let musicSpots = [CGPoint(x: 434, y: 290)] + (1 ... 3).map { CGPoint(x: OfficePlan.left($0) + 90, y: 84) }
+
     func playThing(at p: CGPoint) -> OfficeThing? {
         let pet = play.pet.position, me = myID()
         if abs(p.x - pet.x) < 10, p.y > pet.y - 17, p.y < pet.y + 3 { return .pet }
         if abs(p.x - OfficeBall.hoop.x) < 17, p.y >= 232, p.y < 298 { return .hoop }
+        if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if !isHoldingBall {
             let near = walkers.values.filter { w in
                 w.person.id != me && w.person.room == myRoom && abs(w.position.x - p.x) < 10 && p.y < w.position.y + 4 && p.y > w.position.y - 30
             }
             if let w = near.min(by: { abs($0.position.x - p.x) < abs($1.position.x - p.x) }) { return .play(w.person.id) }
         }
-        guard p.y < 78 else { return nil }
+        if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
+        guard p.y < 86 else { return nil }
         for room in 1 ... 3 {
             let x = p.x - Double(OfficePlan.left(room))
+            if x >= 78, x < 102, p.y >= 48 { return .music(room) }
+            guard p.y < 78 else { continue }
             if x >= 0, x < 15, p.y >= 34 { return .lamp(room) }
             if x >= 164, x < 181, p.y >= 34 { return .fan(room) }
             if x >= 103, x < 113, p.y < 36 { return .party(room) }
+            if x >= 112, x < 172, p.y >= 8, p.y < 47 { return .board(room) }
         }
         return nil
     }
@@ -477,6 +524,9 @@ extension OfficeStore {
         case .lamp(let r): "Click to turn the lights \(isOn(.lamp, r) ? "off" : "on") for everyone here"
         case .party(let r): isOn(.party, r) ? "Click to stop the party lights" : "Click for party lights"
         case .fan(let r): "Click to turn the fan \(isOn(.fan, r) ? "off" : "on")"
+        case .board: "Click to open the whiteboard"
+        case .music(let z): tune(in: z).tune == 0 ? "Click to put some music on" : "Playing “\(OfficeTune.all[tune(in: z).tune - 1].name)” · click to change it"
+        case .arcade: "Click to play Rooftop Run" + (arcadeBest.map { " · team best: \($0.score)" + ($0.name.map { " by \($0)" } ?? "") } ?? "")
         default: nil
         }
     }
@@ -505,6 +555,13 @@ struct OfficePromptBar: View {
                         Text("\(max(0, Int(((office.play.challenge?.until ?? 0) - Date().timeIntervalSinceReferenceDate).rounded(.up))))")
                             .font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.5)).frame(width: 18)
                     }
+                case .music:
+                    let on = office.tune(in: office.play.musicZone).tune
+                    ForEach(OfficeTune.all.indices, id: \.self) { i in
+                        choice(OfficeTune.all[i].emoji, OfficeTune.all[i].name, on: on == i + 1) { office.putOn(i + 1) }
+                    }
+                    if on > 0 { choice("⏹", "Stop") { office.putOn(0) } }
+                    choice(office.isMusicMuted ? "🔇" : "🔊", office.isMusicMuted ? "Off for me" : "On for me") { office.isMusicMuted.toggle() }
                 case .waiting(let id):
                     ProgressView().controlSize(.small)
                     title("Waiting for \(name(id)) to choose…")
@@ -533,14 +590,14 @@ struct OfficePromptBar: View {
         ForEach(OfficeMove.allCases, id: \.self) { m in choice(m.emoji, m.name) { office.pick(m) } }
     }
 
-    private func choice(_ emoji: String, _ text: String, _ action: @escaping () -> Void) -> some View {
+    private func choice(_ emoji: String, _ text: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(emoji).font(.system(size: 13))
-                Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(.white).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(Capsule().fill(Color.white.opacity(0.14)))
+            .background(Capsule().fill(Color.white.opacity(on ? 0.32 : 0.14)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -618,6 +675,49 @@ enum OfficePlayArt {
             for y in 0 ..< 7 { for x in stride(from: y / 3 + (y % 2), to: 13 - y / 3, by: 2) { m.rect(11 + x, 29 + y, 1, 1, 0xffffff) } }
         }
     }
+    // Music player: 26 × 36, standing at y 74 in a room; its lights are drawn live.
+    static let jukebox = made(26, 36) { m in
+        m.soft(3, 2, 20, 32, 0x8a4a3a); m.rect(5, 1, 16, 2, 0x8a4a3a); m.rect(5, 4, 16, 10, 0x22284a); m.rect(5, 17, 16, 3, 0xe9dcc6); m.rect(6, 22, 14, 9, 0x5a2c26)
+        for i in 0 ..< 4 { m.rect(7 + i * 3, 23, 2, 7, 0x3a1c1c) }
+        m.rect(4, 33, 4, 2, 0x3a1c1c); m.rect(18, 33, 4, 2, 0x3a1c1c)
+    }
+    static let boombox = made(26, 36) { m in // a radio on a barrel
+        m.soft(5, 20, 16, 15, 0x9a6238); m.rect(5, 23, 16, 2, 0x5f3722); m.rect(5, 30, 16, 2, 0x5f3722)
+        m.rect(6, 3, 14, 2, 0xc4d2dc); m.soft(2, 6, 22, 14, 0x3fa0c8); m.rect(3, 6, 20, 2, 0x8cd3ea); m.rect(10, 9, 6, 4, 0x22284a)
+        m.ellipse(6, 14, 3, 4, 0x22284a); m.ellipse(20, 14, 3, 4, 0x22284a); m.rect(9, 15, 8, 2, 0xfff4e0)
+    }
+    static func playing(_ m: Pixmap, _ x: Int, _ top: Int, island: Bool, on: Bool, _ t: Double) {
+        if on {
+            let c = [0xff5c8a, 0xffd84d, 0x4be08a, 0x5fb8ea, 0xc58bff], beat = Int(t * 3)
+            if island {
+                for i in 0 ..< 3 { let h = 1 + Int(1.6 * (1 + sin(t * 9 + Double(i) * 2))); m.rect(x + 10 + i * 2, top + 13 - h, 1, h, c[(i + beat) % 5]) }
+                for s in [6, 20] { m.ellipse(x + s, top + 14, 1 + beat % 2, 1 + beat % 2, 0xffd84d) }
+            } else {
+                for i in 0 ..< 5 { let h = 2 + Int(3 * (1 + sin(t * 8 + Double(i) * 1.7))); m.rect(x + 6 + i * 3, top + 14 - h, 2, h, c[(i + beat) % 5]) }
+                for i in 0 ..< 4 { m.rect(x + 7 + i * 3, top + 18, 2, 1, c[(i + beat) % 5]) }
+            }
+            OfficeFunArt.notes(m, x + 13, top - 4, t)
+        } else if !island { m.rect(x + 7, top + 8, 12, 1, 0x5a6496) }
+    }
+
+    static let arcade = arcade(0x5b3fa0, 0x7d5fc7, 0x33235f), beachArcade = arcade(0x9a6238, 0x3fa0c8, 0x5f3722)
+    private static func arcade(_ side: Int, _ deck: Int, _ foot: Int) -> Pixmap {
+        made(24, 39) { m in
+            m.rect(2, 2, 20, 35, side); m.rect(2, 2, 20, 8, 0xf2c14e); m.rect(3, 3, 18, 6, 0x22284a)
+            m.rect(4, 11, 16, 11, 0x15182f); m.rect(2, 23, 20, 4, deck); m.rect(5, 22, 2, 3, 0xe8505b); m.rect(13, 24, 2, 1, 0x7fe0c0); m.rect(16, 24, 2, 1, 0xf2c14e); m.rect(8, 30, 8, 4, foot)
+        }
+    }
+    /// The machine's little picture, running while someone plays, and the best score on top.
+    static func machine(_ m: Pixmap, _ x: Int, _ top: Int, busy: Bool, best: Int?, _ t: Double) {
+        let at = busy ? t * 14 : 0
+        m.rect(x + 4, top + 11, 16, 11, 0x1c2250)
+        for i in 0 ..< 3 { let k = (i * 9 + 27 - Int(at) % 27) % 27 - 5; for q in 0 ..< 6 where k + q >= 0 && k + q < 16 { m.rect(x + 4 + k + q, top + 19 - i % 2, 1, 3 + i % 2, 0x7fe0c0) } }
+        m.rect(x + 8, top + 15 - (busy ? Int(3 * abs(sin(t * 4))) : 0), 2, 3, 0xff8fab)
+        let s = best.map { "\(min(9999, $0))" } ?? ""
+        if s.isEmpty { for i in 0 ..< 4 { m.rect(x + 5 + i * 4, top + 5, 2, 2, Int(t * 2) % 4 == i ? 0xff5c8a : 0x4a5490) } }
+        else { m.text(s, x + 12 - (s.count * 4 - 1) / 2, top + 3, 0xffd84d) }
+    }
+
     static func score(_ m: Pixmap, _ x: Int, _ top: Int, _ points: Int) {
         let s = "\(min(9999, points))"
         m.text(s, x + 17 - (s.count * 4 - 1) / 2, top + 3, 0xffd84d)

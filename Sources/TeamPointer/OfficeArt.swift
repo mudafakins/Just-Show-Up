@@ -510,7 +510,7 @@ enum OfficeScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop }
+        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop, music(Int), arcade }
     }
 
     static let props: [Prop] = {
@@ -523,7 +523,8 @@ enum OfficeScenery {
             }
             // Front wall either side of the door
             for wx in [x, x + 106] { all.append(Prop(picture: lowWall(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: room == 1 ? cabinet : room == 2 ? plant(big: true) : arcade, x: x + 3, top: 206, y: 243))
+            all.append(Prop(picture: room == 1 ? cabinet : room == 2 ? plant(big: true) : OfficePlayArt.arcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
+            all.append(Prop(picture: OfficePlayArt.jukebox, x: x + 77, top: 49, y: 85, use: .music(room)))
             all.append(Prop(picture: cooler, x: x + 25, top: 206, y: 243, use: .drink(room)))
             all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 35, y: 77, use: .lamp(room)))
             all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
@@ -535,6 +536,7 @@ enum OfficeScenery {
             }
         }
         for (i, s) in OfficePlan.sofas.enumerated() { all.append(Prop(picture: sofa, x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i))) }
+        all.append(Prop(picture: OfficePlayArt.jukebox, x: 421, top: 255, y: 291, use: .music(0)))
         all.append(Prop(picture: OfficePlayArt.hoop, x: 111, top: 232, y: 297, use: .hoop))
         all.append(Prop(picture: coffeeBar, x: 4, top: 262, y: 297, use: .drink(0)))
         all.append(Prop(picture: snackBar, x: 512, top: 262, y: 297))
@@ -622,13 +624,6 @@ enum OfficeScenery {
         m.soft(6, 3, 12, 13, 0x8fd3f0); m.rect(8, 5, 2, 8, 0xd8f3ff); m.rect(6, 11, 12, 1, 0x64b4da)
         m.rect(5, 16, 14, 21, 0xe9ecf6); m.rect(5, 16, 14, 2, 0xffffff); m.rect(5, 33, 14, 4, 0xb8bed4)
         m.rect(8, 21, 3, 3, 0x4d8fd1); m.rect(13, 21, 3, 3, 0xd9556b); m.rect(7, 26, 10, 2, 0x9298b5)
-    }
-
-    private static let arcade = made(24, 39) { m in
-        m.rect(3, 3, 18, 34, 0x5b3fa0); m.rect(3, 3, 18, 5, 0xf2c14e); m.rect(6, 5, 12, 1, 0xd9556b)
-        m.rect(5, 10, 14, 10, 0x15182f); m.rect(7, 12, 3, 2, 0x7fe0c0); m.rect(12, 15, 4, 2, 0xff8fab); m.rect(9, 18, 2, 1, 0xffffff)
-        m.rect(3, 22, 18, 4, 0x7d5fc7); m.rect(6, 21, 2, 3, 0xd9556b); m.rect(13, 23, 2, 1, 0x7fe0c0); m.rect(16, 23, 2, 1, 0xf2c14e)
-        m.rect(9, 30, 6, 4, 0x33235f)
     }
 
     private static let daybed = made(52, 40) { m in

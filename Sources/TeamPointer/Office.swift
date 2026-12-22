@@ -41,6 +41,8 @@ struct OfficeSignal: Codable, Equatable {
     var record: OfficeRecord?, records: [String: Int]?
     // Kind "rps", rock paper scissors: "ask", "answer" or "no", and "show" for everyone.
     var to: UUID?, game: String?, stage: String?, pick: Int?, pick2: Int?
+    // Kind "board": see OfficeBoard.swift. "hi" says how much of each board I have.
+    var board: OfficeBoardNote?, boards: [Int]?
 
     var target: CGPoint? {
         guard let x, let y, x.isFinite, y.isFinite, x >= 0, y >= 0,
@@ -126,6 +128,14 @@ final class OfficeStore: ObservableObject {
     @Published var prompt: OfficePrompt?
     /// Something to tell me for a moment, in place of the hint.
     @Published var note: String?
+    @Published var screen: OfficeScreen?
+    let music = OfficeMusic()
+    /// Music in the office, on or off just for me.
+    @Published var isMusicMuted = UserDefaults.standard.bool(forKey: OfficeMusic.mutedKey) {
+        didSet { if savesStyle { UserDefaults.standard.set(isMusicMuted, forKey: OfficeMusic.mutedKey) } }
+    }
+    /// The boards as they hang on the walls, redrawn when they change.
+    private var smallBoards: [Int: (version: Int, island: Bool, picture: Pixmap)] = [:]
     static let drinkSeconds = 50.0
 
     /// When each person's cup and reaction started, on this screen.
@@ -150,7 +160,7 @@ final class OfficeStore: ObservableObject {
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let window = OfficeWindow.shared.nsWindow, window.isVisible else { return }
+                guard let self, let window = OfficeWindow.shared.nsWindow, window.isVisible else { self?.music.silence(); return }
                 if !window.isKeyWindow { self.keys = [] }
                 self.step(now: Date())
             }
@@ -162,6 +172,7 @@ final class OfficeStore: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        music.silence()
         keys = []
         lastStep = .distantPast
     }
@@ -333,7 +344,7 @@ final class OfficeStore: ObservableObject {
         }
         intent = nil
         play.petPlan = nil
-        switch prompt { case .pet, .pick: prompt = nil; default: break }
+        switch prompt { case .pet, .pick, .music: prompt = nil; default: break }
         let zone = OfficePlan.clickedRoom(p)
         let others = walkers.filter { $0.key != me }.map(\.value.goal)
         // A free chair near the click wins; people click the seated character's middle.
@@ -387,6 +398,8 @@ final class OfficeStore: ObservableObject {
         case .lamp(let room), .party(let room), .fan(let room): return room
         case .pet: return petZone
         case .play(let id): return walkers[id]?.person.room ?? 0
+        case .board(let room), .music(let room): return room
+        case .arcade: return 3
         }
     }
 
@@ -428,7 +441,7 @@ final class OfficeStore: ObservableObject {
         guard let me = myID(), let w = walkers[me] else { return }
         intent = nil
         play.petPlan = nil
-        switch prompt { case .pet, .pick: prompt = nil; default: break }
+        switch prompt { case .pet, .pick, .music: prompt = nil; default: break }
         func walk(to spot: CGPoint) { intent = (thing, spot); myTarget = spot; myLie = false }
         switch thing {
         case .drink(let zone):
@@ -447,6 +460,11 @@ final class OfficeStore: ObservableObject {
         case .hoop: if isHoldingBall { shoot(from: w.position) } else { chase(0) }
         case .pet: meetPet()
         case .play(let id): offerGame(to: id)
+        case .board(let room): screen = .board(room)
+        case .music(let zone): play.musicZone = zone; prompt = .music
+        case .arcade:
+            let taken = walkers.contains { $0.key != me && hypot($0.value.goal.x - Self.arcadeSpot.x, $0.value.goal.y - Self.arcadeSpot.y) < 6 }
+            walk(to: CGPoint(x: Self.arcadeSpot.x + (taken ? 14 : 0), y: Self.arcadeSpot.y))
         case .seat, .bed:
             let spot: CGPoint
             if case .seat(let i) = thing { spot = OfficePlan.spots(0)[i].point } else { spot = OfficePlan.bed }
@@ -579,6 +597,9 @@ final class OfficeStore: ObservableObject {
                     effects[me]?.drink = nil // a refill starts again
                     OfficeSounds.pour()
                 case .ball(let zone): chase(zone)
+                case .arcade:
+                    if play.run.phase == .over { play.run = RooftopRun(seed: .random(in: 1 ... .max)) }
+                    screen = .arcade
                 default: break
                 }
             }
@@ -660,14 +681,16 @@ final class OfficeStore: ObservableObject {
             switch (lit, prop.use) {
             case (.drink(let a), .drink(let b)): glows = a == b
             case (.seat(let a), .sofa(let b)): glows = a / 3 == b
-            case (.bed, .bed), (.hoop, .hoop): glows = true
-            case (.lamp(let a), .lamp(let b)), (.fan(let a), .fan(let b)): glows = a == b
+            case (.bed, .bed), (.hoop, .hoop), (.arcade, .arcade): glows = true
+            case (.lamp(let a), .lamp(let b)), (.fan(let a), .fan(let b)), (.music(let a), .music(let b)): glows = a == b
             default: glows = false
             }
             if glows { m.blit(OfficeFunArt.glow(prop.picture), prop.x - 1, prop.top - 1) } else { m.blit(prop.picture, prop.x, prop.top) }
             switch prop.use {
             case .lamp(let room): if isOn(.lamp, room) { OfficePlayArt.lampLight(m, prop.x, prop.top, island: onIsland) }
             case .fan(let room): OfficePlayArt.blades(m, prop.x, prop.top, on: isOn(.fan, room), t)
+            case .music(let zone): OfficePlayArt.playing(m, prop.x, prop.top, island: onIsland, on: tune(in: zone).tune > 0, t)
+            case .arcade: OfficePlayArt.machine(m, prop.x, prop.top, busy: someoneAtArcade, best: arcadeBest?.score, t)
             case .hoop: OfficePlayArt.score(m, prop.x, prop.top, hoopScore)
             default: break
             }
@@ -833,6 +856,8 @@ final class OfficeStore: ObservableObject {
         let tv = style == .island
         let x = OfficePlan.left(room) + (tv ? 117 : 114), y = tv ? 14 : 10, wide = tv ? 38 : 56, tall = tv ? 26 : 33
         let accent = tv ? IslandScenery.themes[room - 1].accent : OfficeScenery.themes[room - 1].accent
+        if hoveredThing == .board(room), myRoom == room { m.rect(x - 1, y - 1, wide + 2, tall + 2, 0xffffff) }
+        if !tv { m.rect(x, y, wide, tall, 0x2b2f4d) }
         if walkers.values.contains(where: { $0.person.room == room && $0.person.sharing }) {
             m.rect(x, y, wide, tall, 0x123b36)
             m.rect(x + 3, y + 3, wide * 30 / 56, 2, 0x7dffb0); m.rect(x + 3, y + 7, wide * 20 / 56, 1, 0x4fae86)
@@ -841,6 +866,12 @@ final class OfficeStore: ObservableObject {
                 m.rect(x + (tv ? 2 : 4) + i * 7, y + tall - 2 - h, 5, h, i % 2 == 0 ? 0x7dffb0 : accent)
             }
         } else {
+            let board = play.boards[room]
+            if !board.lines.isEmpty {
+                if smallBoards[room]?.version != board.version || smallBoards[room]?.island != tv { smallBoards[room] = (board.version, tv, board.small(wide, tall)) }
+                m.blit(smallBoards[room]!.picture, x, y)
+                return
+            }
             if tv { m.rect(x, y, wide, tall, 0x2b3350) }
             for i in 0 ..< wide {
                 let h = tall * 13 / 33 + Int(4 * sin(t * 0.6 + Double(i) * 0.16 + Double(room)))
@@ -879,8 +910,17 @@ final class OfficeWindow {
             w.contentView = NSHostingView(rootView: OfficeView().environmentObject(office).environmentObject(team))
             // Arrow keys or WASD walk me around.
             NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak office] event in
-                guard let office, event.window === w,
-                      let direction = Self.direction(event.keyCode) else { return event }
+                guard let office, event.window === w else { return event }
+                if let screen = office.screen {
+                    let down = event.type == .keyDown
+                    if event.keyCode == 53 { if down { office.screen = nil }; return nil }
+                    if screen == .arcade, [49, 126, 13].contains(event.keyCode), event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                        if !down { office.play.run.release() } else if !event.isARepeat { office.arcadePress() }
+                        return nil
+                    }
+                    return event
+                }
+                guard let direction = Self.direction(event.keyCode) else { return event }
                 let down = event.type == .keyDown
                 if down, !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return event }
                 office.key(direction, down: down)
@@ -947,6 +987,7 @@ struct OfficeView: View {
                 .accessibilityLabel("Virtual office")
             }
             .aspectRatio(office.style.size, contentMode: .fit)
+            .overlay { OfficeScreenView() }
 
             Text(caption)
                 .font(.system(size: 11))
@@ -1001,6 +1042,11 @@ struct OfficeView: View {
         let mine = office.myID().flatMap { office.walkers[$0]?.person.room } ?? 0
         let island = office.style == .island
         if let note = office.note { return note }
+        switch office.screen {
+        case .board: return "Drag to draw · a small copy hangs on the wall · Esc closes"
+        case .arcade: return "Space or click to jump, hold to go higher · Esc closes"
+        case nil: break
+        }
         if let thing = office.hoveredThing {
             let zone = office.zone(of: thing)
             guard zone == mine else { return zone == 0 ? "Go to the \(island ? "beach" : "lounge") first to use this" : "Join \(Rooms.name(zone)) first to use this" }

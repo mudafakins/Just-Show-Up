@@ -20,6 +20,8 @@ enum OfficeThing: Hashable {
     case hoop, pet
     /// Someone to play rock paper scissors with.
     case play(UUID)
+    /// A room's whiteboard, a room's music player (0 is the lounge's), and room 3's arcade machine.
+    case board(Int), music(Int), arcade
 }
 
 enum OfficeReaction: String, CaseIterable {
@@ -193,6 +195,14 @@ enum OfficeFunArt {
                 stamp(m, note, x + (i == 0 ? -13 : 9), y + 4 - Int(a * 12), ["#": i == 0 ? 0xffffff : 0xffd84d], fade * (1 - a * 0.6))
             }
         case .wave, .five: break
+        }
+    }
+
+    /// Notes drifting up from a music player.
+    static func notes(_ m: Pixmap, _ x: Int, _ y: Int, _ t: Double) {
+        for i in 0 ..< 2 {
+            let q = (t * 0.45 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+            stamp(m, note, x + (i == 0 ? -10 : 5) + Int(3 * sin(q * 7 + Double(i))), y - Int(q * 15), ["#": i == 0 ? 0xffffff : 0xffd84d], 1 - q)
         }
     }
 

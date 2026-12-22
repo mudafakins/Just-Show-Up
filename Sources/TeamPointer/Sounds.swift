@@ -78,7 +78,7 @@ enum Sounds {
         return wav(samples, rate: rate)
     }
 
-    static func wav(_ samples: [Int16], rate: Int) -> Data {
+    nonisolated static func wav(_ samples: [Int16], rate: Int) -> Data {
         var data = Data()
         func append<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }

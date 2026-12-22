@@ -714,6 +714,120 @@ extension AppDelegate {
             for s in [office, mate] { s.play.petStays = CGPoint(x: l2 + 90, y: 140) }
             fun("none of it joined a call", joins.isEmpty)
 
+            // Round two: music, whiteboards, arcade.
+            people[0].room = 1; people[1].room = 1; both(10); joins = []
+            click(office, l2 + 90, 60); fun("the music player in a room I'm not in does nothing", office.prompt == nil && joins.isEmpty)
+            click(office, l1 + 90, 60); fun("mine asks what to play", office.prompt == .music)
+            office.putOn(2); both(3)
+            let quietWas = (people[1].talking, office.music.tune, office.music.loudness)
+            fun("the same tune for everyone in the room, quieter while someone talks", mate.music.tune == 2 && office.tune(in: 1).started == mate.tune(in: 1).started && quietWas.0 && quietWas.1 == 2 && quietWas.2 == OfficeMusic.underTalk)
+            people[1].talking = false; both(1)
+            fun("louder when nobody talks", office.music.loudness == OfficeMusic.normal)
+            office.isMusicMuted = true; both(0.2)
+            fun("off just for me", office.music.tune == 0 && mate.music.tune == 2)
+            office.isMusicMuted = false
+            people[1].room = 2; both(6)
+            fun("other rooms don't hear it", mate.music.tune == 0 && office.music.tune == 2)
+            people[1].room = 1; people[1].talking = true; both(6)
+
+            click(office, l2 + 140, 25); fun("another room's whiteboard stays shut", office.screen == nil && joins.isEmpty)
+            click(office, l1 + 140, 25); fun("my room's opens", office.screen == .board(1))
+            @MainActor func stroke(_ s: OfficeStore, _ c: Int, _ points: [(Int, Int)]) { for p in points { s.draw(1, p.0, p.1, colour: c) }; s.endLine() }
+            stroke(office, 1, (0 ... 90).map { i -> (Int, Int) in let up: Double = 120 * sin(Double(i) / 9); return (80 + i * 4, 300 + Int(up)) })
+            stroke(mate, 2, [(520, 120), (900, 120), (900, 460), (520, 460), (520, 120)])
+            fun("both draw, both see it", office.play.boards[1].lines.count == 2 && office.play.boards[1].lines == mate.play.boards[1].lines)
+            // Lines at the same moment, arriving in different orders.
+            var post: [(OfficeStore, OfficeSignal)] = []
+            office.send = { post.append((mate, wire($0))) }; mate.send = { post.append((office, wire($0))) }
+            stroke(office, 3, [(560, 300), (700, 420), (860, 200)]); stroke(mate, 4, (0 ... 60).map { (200 + $0 * 3, 520 - $0) })
+            mate.rub(1, 700, 120)
+            post.shuffled().forEach { $0.0.receive($0.1) }
+            // Pieces that came too early are made up for by the whole line at the end.
+            fun("messages in any order: the same board", office.play.boards[1].lines == mate.play.boards[1].lines && office.play.boards[1].lines.count == 3)
+            office.send = { mate.receive(wire($0)) }; mate.send = { office.receive(wire($0)) }
+            let later = OfficeStore()
+            later.myID = { id(9) }
+            @MainActor func hail(_ s: OfficeStore) -> OfficeSignal { wire(OfficeSignal(kind: "hi", from: id(9), balls: s.balls.map(\.n), records: s.play.records.mapValues(\.n), boards: s.boardsKnown)) }
+            let news = office.missed(hail(later)) { _ in true } + mate.missed(hail(later)) { _ in true }
+            news.forEach { later.receive(wire($0)) }
+            fun("someone who comes later gets the board and the music", later.play.boards[1].lines == office.play.boards[1].lines && later.tune(in: 1).tune == 2)
+            fun("and then nothing more", office.missed(hail(later)) { _ in true }.isEmpty && mate.missed(hail(later)) { _ in true }.isEmpty)
+            office.receive(OfficeSignal(kind: "board", from: id(5), board: .init(room: 7, wipes: 3)))
+            office.receive(OfficeSignal(kind: "board", from: id(5), board: .init(room: 1, wipes: 0, lines: [.init(id: "x", by: id(5), n: 1, c: 9, p: [1, 2]), .init(id: "y", by: id(5), n: 1, c: 1, p: [1, 2, 3]), .init(id: "z", by: id(5), n: 1, c: 1, p: [5000, 2])])))
+            fun("nonsense on the board ignored", office.play.boards[1].lines.count == 3 && office.play.boards[1].wipes == 0)
+            let squiggle: [(Int, Int)] = (0 ... 700).map { i in
+                let a = Double(i) / 20, b = Double(i) / 23
+                return (500 + Int(450 * cos(a)), 295 + Int(250 * sin(b)))
+            }
+            stroke(office, 0, squiggle)
+            fun("very long lines carry on, on both", office.play.boards[1].lines.count > 4 && office.play.boards[1].lines == mate.play.boards[1].lines && office.play.boards[1].lines.values.allSatisfy { $0.isSane })
+            office.rub(1, squiggle[100].0, squiggle[100].1); office.rub(1, squiggle[400].0, squiggle[400].1); office.rub(1, squiggle[650].0, squiggle[650].1)
+            let kept = office.play.boards[1]
+            office.start(); try? await Task.sleep(for: .seconds(0.8))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("board.png"))
+            office.stop()
+            people[0].room = 2; both(3); fun("leaving the room closes it", office.screen == nil)
+            people[0].room = 1; both(3)
+            mate.wipe(1); office.receive(OfficeSignal(kind: "board", from: id(2), board: .init(room: 1, wipes: 0, lines: Array(kept.lines.values))))
+            fun("wiped for everyone, and late lines don't come back", office.play.boards[1].lines.isEmpty && mate.play.boards[1].lines.isEmpty)
+            for line in kept.ordered { var l = line; l.by = id(2); mate.play.boards[1].add(l); office.play.boards[1].add(l) }
+
+            // A simple player that always jumps in time: every rooftop must be reachable.
+            var worst = 999.0, points: [Int] = []
+            for seed in 1 ... 30 as ClosedRange<UInt32> {
+                var run = RooftopRun(seed: seed &* 7919)
+                run.press(); run.release()
+                var played = 0.0
+                while run.phase == .running, played < 45 {
+                    if run.onRoof { if run.nextEdge < 6 + run.speed * 0.03 { run.press() } else { run.release() } }
+                    run.step(1.0 / 60); run.events = []; played += 1.0 / 60
+                }
+                worst = min(worst, played); points.append(run.score)
+            }
+            fun(String(format: "the game can always be won (shortest %.0f s, scores %d to %d)", worst, points.min()!, points.max()!), worst >= 45)
+            var idle = RooftopRun(seed: 5); idle.press(); idle.release()
+            for _ in 0 ..< 1200 { idle.step(1.0 / 60) }
+            fun("doing nothing loses", idle.phase == .over)
+            people[0].room = 3; both(11); joins = []
+            office.click(CGPoint(x: OfficePlan.left(3) + 14, y: 230)); both(9)
+            fun("I walk to the arcade and it opens", office.screen == .arcade && office.someoneAtArcade && mate.someoneAtArcade)
+            office.arcadeScore(120); mate.arcadeScore(90)
+            fun("the team's best", office.arcadeBest?.score == 120 && mate.arcadeBest?.score == 120 && mate.arcadeBest?.name == "Me")
+            office.receive(OfficeSignal(kind: "set", from: id(2), record: OfficeRecord(key: "arcade", n: 80, by: id(2), v: [80], who: id(2))))
+            office.receive(OfficeSignal(kind: "set", from: id(2), record: OfficeRecord(key: "arcade", n: 500, by: id(2), v: [70], who: id(2))))
+            fun("a lower or made-up score doesn't replace it", office.arcadeBest?.score == 120)
+            office.start(); try? await Task.sleep(for: .seconds(0.4))
+            office.arcadePress(); office.play.run.release()
+            for _ in 0 ..< 60 {
+                if office.play.run.onRoof, office.play.run.nextEdge < 14 { office.play.run.press() }
+                try? await Task.sleep(for: .seconds(1.0 / 25))
+            }
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("arcade.png"))
+            office.stop(); office.screen = nil
+            fun("none of that joined a call either", joins.isEmpty)
+            for (i, tune) in OfficeTune.all.enumerated() {
+                let made = Date(), wave = tune.render(), jump = abs(wave[0] - wave[wave.count - 1])
+                let power = (wave.reduce(0) { $0 + Double($1) * Double($1) } / Double(wave.count)).squareRoot()
+                let peak = wave.map(abs).max()!
+                fun(String(format: "tune %d: %.0f s, loud %.2f, seam %.3f, made in %.1f s", i + 1, tune.seconds, power, jump, Date().timeIntervalSince(made)), tune.seconds > 25 && power > 0.05 && peak < 0.9 && jump < 0.08)
+                try? Sounds.wav(wave.map { Int16($0 * 30_000) }, rate: OfficeTune.rate).write(to: folder.appendingPathComponent("tune\(i + 1).wav"))
+            }
+
+            // Really playing, at no volume: the right place in the tune, then a change, then silence.
+            OfficeSounds.isOn = true
+            let deck = OfficeMusic()
+            deck.isSilentTest = true
+            @MainActor func hear(_ tune: Int, _ started: Double, _ seconds: Double) async {
+                for _ in 0 ..< Int(seconds * 20) { deck.play(tune, started: started, now: Date().timeIntervalSinceReferenceDate, talking: false, dt: 0.05); try? await Task.sleep(for: .seconds(0.05)) }
+            }
+            let startedAt = Date().timeIntervalSinceReferenceDate - 100
+            await hear(1, startedAt, 3.5)
+            let should = (Date().timeIntervalSinceReferenceDate - startedAt).truncatingRemainder(dividingBy: OfficeTune.all[0].seconds)
+            fun(String(format: "joining a tune half way: at %.1f s, should be %.1f s", deck.heard?.at ?? -1, should), deck.heard?.tune == 1 && abs((deck.heard?.at ?? -9) - should) < 0.4)
+            await hear(2, startedAt, 3); fun("changing the tune", deck.heard?.tune == 2)
+            await hear(0, 0, 0.3); fun("stopping it", deck.heard == nil)
+            OfficeSounds.isOn = false
+
             // One picture with everything going on, in both looks.
             people[0].room = 1; people[1].room = 1; both(9)
             people[2].room = 1; people[2].drink = "water"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
@@ -792,6 +906,7 @@ extension AppDelegate {
             for i in people.indices { people[i].drink = nil; people[i].lie = false; people[i].react = nil }
             office.play = OfficePlayState()
             office.note = nil
+            office.screen = nil
             office.prompt = nil
             office.send = { s in
                 guard s.kind == "rps", let to = s.to else { return }
@@ -817,6 +932,13 @@ extension AppDelegate {
                 if tick % 8 == 3 { people[2].target = OfficePlan.drinkSpots(1)[1] }
                 if tick % 8 == 5 { people[2].drink = "water"; people[2].target = nil }
                 if tick % 24 == 0 { people[2].drink = nil }
+                if tick == 3 { // Akshat has left something on the board
+                    let heart: [Int] = (0 ... 60).flatMap { i -> [Int] in
+                        let a = Double(i) / 60 * 2 * Double.pi, x = 16 * pow(sin(a), 3), y = 13 * cos(a) - 5 * cos(2 * a) - 2 * cos(3 * a) - cos(4 * a)
+                        return [500 + Int(x * 12), 280 - Int(y * 12)]
+                    }
+                    office.receive(OfficeSignal(kind: "board", from: id(2), board: .init(room: 1, wipes: 0, lines: [.init(id: "heart", by: id(2), n: 1, c: 2, p: heart)])))
+                }
                 if tick % 24 == 10, let near = people.dropFirst().first(where: { $0.room == people[0].room && !$0.dnd }) {
                     office.receive(OfficeSignal(kind: "rps", from: near.id, to: id(1), game: UUID().uuidString, stage: "ask"))
                 }
@@ -832,7 +954,13 @@ extension AppDelegate {
         config.width = Int(sc.frame.width) * 2
         config.height = Int(sc.frame.height) * 2
         config.showsCursor = false
-        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: sc), configuration: config) else { return }
+        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: sc), configuration: config) else {
+            // The screen is locked: the window draws itself instead.
+            guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
         let rep = NSBitmapImageRep(cgImage: image)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }

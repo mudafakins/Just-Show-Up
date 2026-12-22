@@ -200,7 +200,8 @@ final class TeamStore: ObservableObject {
         games.office.sayHi = { [weak self] in
             guard let self, let me = self.me else { return }
             self.sendOffice(OfficeSignal(kind: "hi", from: me.id, balls: self.games.office.balls.map(\.n),
-                                         records: self.games.office.play.records.mapValues(\.n)))
+                                         records: self.games.office.play.records.mapValues(\.n),
+                                         boards: self.games.office.boardsKnown))
         }
         engine.onGame = { [weak self] data, user in self?.games.receive(data, from: user) }
 
