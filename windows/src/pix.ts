@@ -1,5 +1,7 @@
 // Small pictures made of whole pixels, for the virtual office.
 
+import type { Thing } from "./officeShared";
+
 export function mix(a: number, b: number, t: number) {
   const m = (s: number) => Math.trunc(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s;
   return m(16) | m(8) | m(0);
@@ -10,6 +12,8 @@ const FONT: Record<string, string[]> = {
   G: ["###", "#..", "#.#", "#.#", "###"], E: ["###", "#..", "##.", "#..", "###"],
   B: ["##.", "#.#", "##.", "#.#", "##."], A: [".#.", "#.#", "###", "#.#", "#.#"], C: ["###", "#..", "#..", "#..", "###"], H: ["#.#", "#.#", "###", "#.#", "#.#"],
   "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"], "3": ["###", "..#", ".##", "..#", "###"],
+  "0": ["###", "#.#", "#.#", "#.#", "###"], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "###", "..#", "###"], "6": ["###", "#..", "###", "#.#", "###"],
+  "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "###"],
   z: ["###", "..#", ".#.", "#..", "###"],
 };
 
@@ -42,6 +46,7 @@ export class Pix {
     this.rect(x + 1, y + h - 1, w - 2, 1, c, alpha);
   }
   ellipse(cx: number, cy: number, rx: number, ry: number, c: number, alpha = 1) {
+    if (ry <= 0) return;
     for (let dy = -ry; dy <= ry; dy++) {
       const half = Math.trunc(rx * Math.sqrt(1 - (dy / ry) ** 2));
       this.rect(cx - half, cy + dy, half * 2, 1, c, alpha);
@@ -52,6 +57,21 @@ export class Pix {
   }
   stamp(rows: string[], x: number, y: number, c: number) {
     rows.forEach((row, r) => [...row].forEach((cell, k) => { if (cell === "#") this.rect(x + k, y + r, 1, 1, c); }));
+  }
+  /** Letters for colours, e.g. { "#": 0x1a1830 }. */
+  picture(rows: string[], x: number, y: number, colours: Record<string, number>, alpha = 1) {
+    rows.forEach((row, r) => [...row].forEach((ch, k) => { if (ch in colours) this.rect(x + k, y + r, 1, 1, colours[ch], alpha); }));
+  }
+  /** Draws another picture here, or only its top rows. */
+  blit(s: Pix, x: number, y: number, rows = s.h) {
+    this.g.drawImage(s.canvas, 0, 0, s.w, rows, x, y, s.w, rows);
+  }
+  flipped(): Pix {
+    const m = new Pix(this.w, this.h);
+    m.g.setTransform(-1, 0, 0, 1, this.w, 0);
+    m.g.drawImage(this.canvas, 0, 0);
+    m.origin(0, 0);
+    return m;
   }
   /** Puts a dark line round everything drawn so far. */
   outlined(c: number): Pix {
@@ -65,4 +85,11 @@ export class Pix {
 }
 
 /** Something with height: `y` is where it meets the floor, for drawing in order. */
-export interface Prop { pic: Pix; x: number; top: number; y: number }
+export interface Prop { pic: Pix; x: number; top: number; y: number; use?: Thing }
+
+/** A little picture with a dark line round it. */
+export function made(w: number, h: number, draw: (m: Pix) => void, ink = 0x1a1830): Pix {
+  const m = new Pix(w, h);
+  draw(m);
+  return m.outlined(ink);
+}

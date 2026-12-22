@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the panel, the drawing overlay and the Games window may do.",
+  "description": "What the panel, the drawing overlay, the Games window and the virtual office may do.",
   "windows": [
     "main",
     "overlay",
-    "games"
+    "games",
+    "office"
   ],
   "permissions": [
     "core:default",

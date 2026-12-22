@@ -1,9 +1,11 @@
-// The office's other look: an original little beach house alone on a tropical island,
-// the same as the Mac app's OfficeIsland.swift. It uses the office's floor plan, so people
-// on either look see each other in the same places; only the pictures differ.
+// What the virtual office looks like: an original little beach house alone on a tropical
+// island, the same as the Mac app's OfficeIsland.swift.
 
-import { center, DESK_H, DESKS, FLOOR_END, idiv, left, ROOM_W, SOFAS, WALL_H } from "./office";
-import { mix, Pix, type Prop } from "./pix";
+import { DESK_H, DESKS, FLOOR_END, idiv, left, ROOM_W, SOFAS, WALL_H } from "./officePlan";
+import { arcade, boombox, fan, hoop, lamp } from "./officePlay";
+import { ACT_SPOTS, campfire, log } from "./officeRelax";
+import type { Thing } from "./officeShared";
+import { made as outlined, mix, Pix, type Prop } from "./pix";
 
 /** What the sky is doing at an hour of the day. `night` is 0 by day and 1 at night. */
 export interface Sky { top: number; bottom: number; sea: number; tint: number; tintAmount: number; night: number }
@@ -75,7 +77,7 @@ function paintGround(sky: Sky): Pix {
     const x = post * 185;
     m.rect(x, 0, 5, FLOOR_END, INK); m.rect(x + 1, 0, 3, FLOOR_END, WOOD); m.rect(x + 1, 0, 1, FLOOR_END, WOOD_LIGHT);
   }
-  m.text("BEACH", 270, 322, 0xc9a566);
+  m.text("BEACH", 334, 346, 0xc9a566);
   m.origin(0, 0);
   return m;
 }
@@ -163,10 +165,10 @@ function paintRoof(sky: Sky): Pix {
   return m.outlined(INK);
 }
 
-// ------------------------------------------------------------------ furniture, at the same spots as the office's
+// ------------------------------------------------------------------ furniture
 
 function buildProps(): Prop[] {
-  const all: Prop[] = [], add = (pic: Pix, x: number, top: number, y: number) => all.push({ pic, x, top, y });
+  const all: Prop[] = [], add = (pic: Pix, x: number, top: number, y: number, use?: Thing) => all.push({ pic, x, top, y, use });
   const plant = pot(), shelf = shells();
   for (let room = 1; room <= 3; room++) {
     const x = left(room);
@@ -175,27 +177,32 @@ function buildProps(): Prop[] {
       for (const s of [17, 51]) add(cushion(room, s === 17), x + d[0] + s - 10, d[1] - 11, d[1] - 4);
     });
     for (const wx of [x, x + 106]) add(porch(room), wx, 243, 262);
-    add(plant, x + 3, 206, 244);
-    add(room === 1 ? fishTank() : room === 2 ? fan() : boards(), x + 25, 206, 243);
-    if (room === 3) add(hammock(), x + 128, 206, 244);
+    add(room === 1 ? fishTank() : room === 2 ? guitar() : arcade(), x + 3, 206, 243, room === 3 ? { k: "arcade" } : undefined);
+    add(boombox(), x + 77, 49, 85, { k: "music", n: room });
+    add(jug(), x + 25, 206, 243, { k: "drink", n: room });
+    add(lamp(), x + 1, 35, 77, { k: "lamp", n: room });
+    add(fan(), x + 163, 35, 77, { k: "fan", n: room });
+    if (room === 3) add(hammock(), x + 128, 206, 244, { k: "bed" });
     else { add(shelf, x + 130, 206, 243); add(plant, x + 153, 206, 244); }
   }
   SOFAS.forEach((s, i) => {
     add(parasol(i), s[0] + 5, s[1] - 24, s[1] + 15);
-    add(deckChairs(i), s[0] - 3, s[1] - 6, s[1] + 17);
+    add(deckChairs(i), s[0] - 3, s[1] - 6, s[1] + 17, { k: "sofa", n: i });
   });
-  add(drinks(), 0, 252, 297);
+  add(campfire(), 263, 309, 327, { k: "relax", act: "fire" });
+  for (const p of ACT_SPOTS.fire) add(log(), p.x - 9, p.y - 1, p.y);
+  add(new Pix(1, 1), 500, 340, 343, { k: "relax", act: "castle" });
+  add(boombox(), 421, 255, 291, { k: "music", n: 0 });
+  add(boards(), 484, 256, 293);
+  add(hoop(), 111, 232, 297, { k: "hoop" });
+  add(drinks(), 0, 252, 297, { k: "drink", n: 0 });
   add(coolBox(), 512, 262, 297);
   add(palm(false), -34, 74, 300);
   add(palm(true), 534, 88, 312);
   return all.sort((a, b) => a.y - b.y);
 }
 
-function made(w: number, h: number, draw: (m: Pix) => void): Pix {
-  const m = new Pix(w, h);
-  draw(m);
-  return m.outlined(INK);
-}
+const made = (w: number, h: number, draw: (m: Pix) => void) => outlined(w, h, draw, INK);
 
 const table = (room: number, seed: number) => made(70, 38, (m) => {
   // Straw mat, short legs, thick top
@@ -248,12 +255,7 @@ function palm(right: boolean): Pix {
     fronds(m, 20, 30, 27);
     m.ellipse(17, 36, 3, 3, 0x7a4a2a); m.ellipse(24, 37, 3, 3, 0x8a5a34);
   });
-  if (!right) return m;
-  const flipped = new Pix(58, 226);
-  flipped.g.setTransform(-1, 0, 0, 1, 58, 0);
-  flipped.g.drawImage(m.canvas, 0, 0);
-  flipped.origin(0, 0);
-  return flipped;
+  return right ? m.flipped() : m;
 }
 
 const pot = () => made(24, 40, (m) => {
@@ -267,10 +269,17 @@ const fishTank = () => made(24, 39, (m) => {
   m.rect(6, 15, 4, 3, 0xff8a3d); m.rect(5, 15, 1, 3, 0xffb46b); m.rect(14, 18, 4, 2, 0xffd84d); m.rect(17, 13, 1, 9, 0x3f9a58); m.rect(8, 19, 1, 3, 0x3f9a58);
 });
 
-/** The blades are drawn live. */
-const fan = () => made(24, 39, (m) => {
-  m.ellipse(12, 12, 10, 10, 0xdfe8ee); m.ellipse(12, 12, 8, 8, 0x9fb4c4);
-  m.rect(11, 22, 3, 12, 0xc4d2dc); m.soft(5, 33, 15, 4, 0x7f97aa);
+/** A big glass water jug with lemon slices, on a stool. */
+const jug = () => made(24, 39, (m) => {
+  m.soft(5, 6, 14, 18, 0xd8f3ff); m.rect(6, 11, 12, 12, 0x7fd0f0); m.rect(7, 8, 1, 12, 0xffffff); m.rect(6, 4, 12, 3, 0xc98f56);
+  m.soft(9, 13, 4, 4, 0xffe066); m.soft(13, 17, 4, 4, 0xffe066); m.rect(11, 23, 2, 3, 0xc4d2dc);
+  m.rect(3, 26, 18, 3, 0xc98f56); m.rect(5, 29, 3, 8, 0x8a5a34); m.rect(16, 29, 3, 8, 0x8a5a34);
+});
+
+/** A small guitar leaning on its stand. */
+const guitar = () => made(24, 39, (m) => {
+  m.rect(10, 3, 5, 4, 0x6e4228); m.rect(11, 7, 3, 14, 0x8a5a34); m.ellipse(12, 22, 6, 4, 0xd98a3d); m.ellipse(12, 29, 8, 6, 0xd98a3d); m.ellipse(12, 27, 3, 2, 0x4a2a1c);
+  m.rect(12, 7, 1, 25, 0xfff4e0); m.rect(9, 32, 7, 1, 0x4a2a1c); m.rect(5, 35, 3, 2, 0x4a2a1c); m.rect(16, 35, 3, 2, 0x4a2a1c);
 });
 
 const boards = () => made(24, 39, (m) => {
@@ -326,8 +335,8 @@ const drinks = () => made(50, 46, (m) => {
 
 const coolBox = () => made(44, 36, (m) => {
   m.rect(2, 14, 26, 20, 0x3fa0c8); m.rect(2, 14, 26, 6, 0xfff4e0); m.rect(12, 12, 6, 2, 0xc4d2dc); m.rect(4, 23, 22, 2, 0x7fd0ea); m.rect(13, 20, 4, 3, 0xc4d2dc);
-  // Beach ball
-  m.ellipse(36, 28, 6, 6, 0xfff4e0); m.rect(34, 22, 3, 12, 0xe8505b); m.rect(30, 26, 4, 4, 0xffd873); m.rect(38, 26, 4, 4, 0x3fa0c8);
+  // A bucket and spade
+  m.rect(32, 24, 9, 10, 0xffc24d); m.rect(31, 23, 11, 2, 0xe09a3a); m.rect(38, 14, 1, 10, 0xe9d9b0); m.rect(36, 13, 5, 2, 0xe8505b);
 });
 
 // ------------------------------------------------------------------ moving things
@@ -361,19 +370,10 @@ function sea(m: Pix, sky: Sky, t: number) {
   // Jetty
   for (let k = 0; k < 7; k++) { m.rect(452, 398 + k * 5, 26, 5, INK); m.rect(453, 398 + k * 5, 24, 4, k % 2 === 0 ? WOOD_LIGHT : 0xb98050); }
   // Boat, tugging at its rope
-  const y = 410 + Math.round(1.6 * Math.sin(t * 1.3)), x = 490 + Math.round(1.5 * Math.sin(t * 0.5));
+  const y = 410 + Math.round(1.6 * Math.sin(t * 1.3)), x = 536 + Math.round(1.5 * Math.sin(t * 0.5));
   m.rect(477, 409, x - 476, 1, 0xe9d9b0);
   m.soft(x, y, 46, 14, INK); m.rect(x + 2, y + 1, 42, 5, 0xfff4e0); m.rect(x + 3, y + 6, 40, 5, 0xe8505b); m.rect(x + 5, y + 2, 36, 3, 0x8a5a34);
   m.rect(x + 14, y + 1, 4, 4, WOOD_LIGHT); m.rect(x + 28, y + 1, 4, 4, WOOD_LIGHT); m.rect(x + 2, y + 12, 42, 1, 0xffffff, 0.6);
-}
-
-function fanBlades(m: Pix, t: number) {
-  const cx = left(2) + 37, cy = 218;
-  for (let k = 0; k < 3; k++) {
-    const a = t * 9 + k * 2.094;
-    for (let r = 1; r < 7; r++) m.rect(cx + Math.round(Math.cos(a) * r), cy + Math.round(Math.sin(a) * r), 2, 2, 0xf4fbff);
-  }
-  m.rect(cx, cy, 2, 2, 0xe8505b);
 }
 
 const CRAB = [["#.......#", "##.o.o.##", ".#######.", "..#####..", ".#.#.#.#."], ["##.....##", ".#.o.o.#.", ".#######.", "..#####..", "#.#...#.#"]];
@@ -390,7 +390,7 @@ function beachAnimals(m: Pix, t: number) {
   m.rect(cx, 345, 9, 1, 0x8a5a3a, 0.3);
   stamp(CRAB[moving ? int(t * 10) % 2 : 0], cx, 340, false, { "#": 0xe8503f, o: 0x2a1a24 });
   // The turtle takes its time.
-  const slow = t % 240, tx = 440 + int((slow < 120 ? slow : 240 - slow) * 0.6);
+  const slow = t % 240, tx = 330 + int((slow < 120 ? slow : 240 - slow) * 0.6);
   m.rect(tx, 333, 13, 1, 0x8a5a3a, 0.3);
   stamp(TURTLE, tx, 328, slow >= 120, { g: 0x4f9d55, G: 0x8fd07a, s: 0xb9c97a, o: 0x2a1a24 });
 }
@@ -425,32 +425,7 @@ export function islandBack(m: Pix, sky: Sky, t: number) {
 
 /** What goes over the furniture and people. */
 export function islandFront(m: Pix, sky: Sky, t: number) {
-  fanBlades(m, t);
   m.origin(0, 0);
   gulls(m, sky, t);
   m.origin(ILEFT, ITOP);
-}
-
-/** The light outside, over the finished picture: evening and night fall on everything but the rooms. */
-export function islandLight(g: CanvasRenderingContext2D, W: number, H: number, scale: number, sky: Sky, light: number[], room: (n: number) => [number, number, number, number]) {
-  const rgba = (c: number, a: number) => `rgba(${c >> 16}, ${(c >> 8) & 255}, ${c & 255}, ${a})`;
-  g.beginPath();
-  g.rect(0, 0, W, H);
-  for (let n = 1; n <= 3; n++) g.rect(...room(n));
-  g.fillStyle = rgba(sky.tint, sky.tintAmount);
-  g.fill("evenodd");
-  if (sky.night <= 0) return;
-  for (let n = 1; n <= 3; n++) if (light[n] > 0) {
-    g.fillStyle = `rgba(255, 149, 0, ${0.13 * sky.night * light[n]})`;
-    g.fillRect(...room(n));
-    // Lamplight spilling out of the door
-    const x = (center(n) + ILEFT) * scale, y = (FLOOR_END + ITOP) * scale, glow = g.createRadialGradient(x, y, 0, x, y, 45 * scale);
-    glow.addColorStop(0, `rgba(255, 191, 89, ${0.5 * sky.night * light[n]})`);
-    glow.addColorStop(1, "rgba(255, 191, 89, 0)");
-    g.fillStyle = glow;
-    g.fillRect(x - 46 * scale, y, 92 * scale, 46 * scale);
-  }
-  // The attic lamp
-  g.fillStyle = `rgba(255, 204, 102, ${0.6 * sky.night})`;
-  g.beginPath(); g.arc(312 * scale, 28 * scale, 7 * scale, 0, Math.PI * 2); g.fill();
 }

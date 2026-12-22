@@ -16,7 +16,10 @@ import {
   type Participant,
 } from "livekit-client";
 import { InkBoard, InkView, keepInk, norm, type InkMessage } from "./ink";
-import { CLIPS, TONE_CHOICES, clipEmoji, playClip, previewRingtone, stopClip, ringtone, startRingtone, stopPreview, stopRingtone, type Ringtone } from "./ringtone";
+import { CLIPS, TONE_CHOICES, playClip, previewRingtone, stopClip, ringtone, startRingtone, stopPreview, stopRingtone, type Ringtone } from "./ringtone";
+import { type Person, SHIRTS } from "./officePlan";
+import { type OfficeSignal, pointIn, readSignal, refNow, Shared } from "./officeShared";
+import { redrawSoundboard, soundboardCard, toggleFavourite } from "./soundboard";
 import { playSound, sounds } from "./sounds";
 import { autoUpdate, checkForUpdate, installIfIdle, installUpdate, update, updateBusy } from "./updater";
 
@@ -240,6 +243,7 @@ async function resetToWelcome() {
 async function joinPresence() {
   if (!sb || !S.teamID || !S.me || channel) return;
   const me = S.me.id;
+  officeForTeam(S.teamID);
   const ch = sb.channel(`team:${S.teamID.toLowerCase()}`, { config: { presence: { key: me } } });
   channel = ch;
 
@@ -279,7 +283,7 @@ async function joinPresence() {
 
   ch.on("broadcast", { event: "call" }, ({ payload }) => void receive(payload as CallSignal));
 
-  ch.on("broadcast", { event: "office" }, ({ payload }) => receiveOffice(payload as OfficeSignal));
+  ch.on("broadcast", { event: "office" }, ({ payload }) => receiveOffice(payload));
 
   ch.subscribe((status) => {
     if (status === "SUBSCRIBED") void updatePresence();
@@ -879,52 +883,48 @@ function sendGamesContext() {
 // The same as the Mac app: presence says who's online and in which room; the rest
 // (talking, muted, where someone wandered to) goes over the team channel, and only
 // while somebody has their office open and says "hi" every so often.
+//
+// The office has its own window (office.html). This one passes messages between it and the
+// team, and remembers the balls, scores and drawings while that window is closed.
 
-interface OfficeSignal {
-  kind: string;
-  from: string;
-  x?: number | null; y?: number | null;
-  talking?: boolean | null; muted?: boolean | null; dnd?: boolean | null; hand?: boolean | null; sharing?: boolean | null;
-}
+/** What the office window says about me; the panel ends the drink and the reaction by itself. */
+interface OfficeMe extends Pick<Person, "target" | "lie" | "drink" | "react" | "reactN" | "act" | "item" | "itemN"> { drinkUntil?: number; reactUntil?: number }
 const officeInfo = new Map<string, OfficeSignal>();
+let officeShared = new Shared();
+let officeSharedTeam: string | undefined;
+let officeMe: OfficeMe = {};
 /** A teammate has their office open until then; otherwise I keep quiet. */
 let officeWatchedUntil = 0;
-/** My own office is open until then: the Games window needs the roster. */
+/** My own office is open until then: its window needs the roster. */
 let officeOpenUntil = 0;
-let myOfficeTarget: { x: number; y: number } | null = null;
 let officeTimer: number | undefined;
 let officeSent = "";
 let officeRosterSent = "";
 let lastSelfSpoke = -Infinity;
-/** Shirt colours matching PALETTE, the same as the Mac's. */
-const SHIRTS = [0xff5c8a, 0xff9f43, 0x4cc26a, 0x3fb8c4, 0x4d8dff, 0xa46bf5, 0xf7d046, 0xf2545b];
 
 function myOfficeSignal(me: string): OfficeSignal {
-  const round = (n: number) => Math.round(n * 10) / 10;
+  const { target, lie, drink, drinkUntil = 0, react, reactUntil = 0, reactN, act, item, itemN } = officeMe, now = refNow();
   return {
     kind: "me",
     from: me,
-    ...(myOfficeTarget ? { x: round(myOfficeTarget.x), y: round(myOfficeTarget.y) } : {}),
+    ...target,
     // Held a moment, so gaps between words don't flicker.
     talking: !!S.call && !S.muted && (selfSpeaking || performance.now() - lastSelfSpoke < 600),
     muted: !!S.call && S.muted,
     dnd: S.doNotDisturb,
     hand: isHandRaised(),
     sharing: S.sharing,
+    lie, act, item, itemN,
+    ...(now < drinkUntil ? { drink } : {}),
+    ...(now < reactUntil ? { react, reactN } : {}),
   };
 }
 
-function officeRoster(me: Teammate) {
-  const mine = myOfficeSignal(me.id);
-  const people = [{
-    id: me.id, name: me.name, shirt: SHIRTS[me.colorIndex % SHIRTS.length], room: S.call?.number ?? 0,
-    talking: !!mine.talking, muted: !!mine.muted, dnd: !!mine.dnd, hand: !!mine.hand, sharing: !!mine.sharing,
-    target: undefined as { x: number; y: number } | undefined,
-  }];
+function officeRoster(me: Teammate): Person[] {
+  const { talking, muted, dnd, hand, sharing } = myOfficeSignal(me.id);
+  const people: Person[] = [{ id: me.id, name: me.name, shirt: SHIRTS[me.colorIndex % SHIRTS.length], room: S.call?.number ?? 0, talking, muted, dnd, hand, sharing }];
   for (const t of S.teammates.filter(isOnline)) {
-    const info = officeInfo.get(t.id), room = roomOf(t) ?? 0, withMe = isInMyRoom(t);
-    const { x, y } = info ?? {};
-    const inside = typeof x === "number" && typeof y === "number" && x >= 0 && y >= 0 && x < 560 && y < 360;
+    const info = officeInfo.get(t.id), room = roomOf(t) ?? 0, withMe = isInMyRoom(t), { drink, lie, react, reactN, act, item, itemN } = info ?? {};
     people.push({
       id: t.id, name: firstName(t.name), shirt: SHIRTS[t.colorIndex % SHIRTS.length], room,
       // In my own room the call itself knows best.
@@ -933,7 +933,8 @@ function officeRoster(me: Teammate) {
       dnd: !!info?.dnd,
       hand: room > 0 && (withMe ? S.hands.has(t.id) : !!info?.hand),
       sharing: room > 0 && (withMe ? S.sharingUsers.has(t.id) : !!info?.sharing),
-      target: inside ? { x, y } : undefined,
+      target: pointIn(info?.x, info?.y),
+      drink, lie, react, reactN, act, itemN, item: item && item.length < 12 ? item : undefined,
     });
   }
   return people;
@@ -943,16 +944,28 @@ function sendOffice(signal: OfficeSignal) {
   void channel?.send({ type: "broadcast", event: "office", payload: signal });
 }
 
-function receiveOffice(signal: OfficeSignal) {
-  if (!S.me || typeof signal?.from !== "string") return;
-  const from = norm(signal.from);
-  if (from === S.me.id) return;
-  if (signal.kind === "me") officeInfo.set(from, signal);
+function receiveOffice(payload: unknown) {
+  const signal = readSignal(payload), me = S.me?.id;
+  if (!me || !signal || signal.from === me) return;
+  if (signal.kind === "me") officeInfo.set(signal.from, signal);
   else if (signal.kind === "hi") {
+    officeShared.missed(signal, me, (id) => S.teammates.some((t) => t.id === id && isOnline(t))).forEach(sendOffice);
     officeWatchedUntil = Date.now() + 45_000;
     officeSent = "";
     officeRun();
+  } else {
+    officeShared.receive(signal);
+    if (Date.now() < officeOpenUntil) void emitTo("office", "office-signals", [signal]);
   }
+}
+
+/** Another team has its own balls, scores and drawings. */
+function officeForTeam(team: string) {
+  if (officeSharedTeam && officeSharedTeam !== team) {
+    officeShared = new Shared();
+    void emitTo("office", "office-forget", {});
+  }
+  officeSharedTeam = team;
 }
 
 /** Runs only while an office is open somewhere: mine or a teammate's. */
@@ -971,24 +984,60 @@ function officeTick() {
     if (text !== officeSent) { officeSent = text; sendOffice(signal); }
   }
   if (opened) {
-    const roster = { me: S.me.id, people: officeRoster(S.me) }, text = JSON.stringify(roster);
-    if (text !== officeRosterSent) { officeRosterSent = text; void emitTo("games", "office-roster", roster); }
+    const roster = { me: S.me.id, people: officeRoster(S.me), call: S.call?.number }, text = JSON.stringify(roster);
+    if (text !== officeRosterSent) { officeRosterSent = text; void emitTo("office", "office-roster", roster); }
   }
 }
-void listen("office-hi", () => {
+// The office window came on screen: everything it missed, then everyone who's here.
+void listen("office-open", () => {
   if (!S.me) return;
+  void emitTo("office", "office-signals", officeShared.everything(S.me.id));
   officeOpenUntil = Date.now() + 40_000;
   officeRosterSent = "";
-  sendOffice({ kind: "hi", from: S.me.id });
   officeRun();
   officeTick();
 });
-void listen<{ target: { x: number; y: number } | null }>("office-target", (e) => { myOfficeTarget = e.payload.target; });
+void listen("office-hi", () => {
+  if (!S.me) return;
+  officeOpenUntil = Date.now() + 40_000;
+  sendOffice({ kind: "hi", from: S.me.id, ...officeShared.known() });
+  officeRun();
+});
+void listen("office-closed", () => { officeOpenUntil = 0; });
+void listen<OfficeMe>("office-me", (e) => { officeMe = e.payload; });
+void listen<OfficeSignal>("office-send", (e) => {
+  const signal = readSignal(e.payload);
+  if (!signal || signal.from !== S.me?.id) return;
+  officeShared.receive(signal);
+  sendOffice(e.payload);
+});
 void listen<{ room: number }>("office-go", (e) => {
   if (e.payload.room === 0) leaveRoom();
   else joinRoom(e.payload.room);
   officeTick();
 });
+// The call's buttons inside the office.
+void listen<{ act: string; id?: string }>("office-act", (e) => {
+  const { act, id } = e.payload;
+  if (act === "sb") return id && playToRoom(id);
+  if (act === "sb-stop") return playToRoom();
+  if (!S.call) return;
+  if (act === "mute") void toggleMute();
+  else if (act === "hand") toggleHand();
+  else if (act === "share") void (S.sharing ? stopSharing() : shareFromOffice());
+  officeTick();
+});
+/** The screen picker belongs to this window, so it has to be showing. */
+async function shareFromOffice() {
+  if (!room) return;
+  await invoke("set_picking", { on: true });
+  await invoke("show_panel");
+  await startSharing();
+  if (S.sharing || !S.error) return;
+  S.error = undefined;
+  S.notice = "Click the 🖥 button here to choose what to share.";
+  render();
+}
 
 void listen("games-ready", () => {
   gamesReady = true;
@@ -1244,7 +1293,7 @@ function buildSkeleton() {
     });
   } else {
     panelEl.innerHTML = `
-      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="games" data-action="games" title="Games: coin flip, ping pong, tennis and the office"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.3 2.3 0 0 1-4 1L14.4 16H9.6l-1.5 1.9a2.3 2.3 0 0 1-4-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10.5v3M6.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.3" cy="13" r="1" fill="currentColor"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="games" data-action="games" title="Games: coin flip, ping pong and tennis"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.3 2.3 0 0 1-4 1L14.4 16H9.6l-1.5 1.9a2.3 2.3 0 0 1-4-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10.5v3M6.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.3" cy="13" r="1" fill="currentColor"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
       <div class="pad inline" id="name-wrap" hidden>
         <input id="name-input" placeholder="Your name" />
         <button class="btn primary" data-action="save-name">Save</button>
@@ -1419,6 +1468,8 @@ function callBar(call: CallState) {
 
 const SPEAKER_ICON = `<svg viewBox="0 0 24 24" width="11" height="11"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
+const OFFICE_ICON = `<svg viewBox="0 0 24 24" width="13" height="13"><path d="M4 21V4.5A1.5 1.5 0 0 1 5.5 3h8A1.5 1.5 0 0 1 15 4.5V21M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21M2.5 21h19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 7.5h3M8 11.5h3M8 15.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+
 /** One always-open voice room, as a tile: who's inside, click to drop in. */
 function roomTile(n: number) {
   const inside = teammatesIn(n);
@@ -1511,6 +1562,7 @@ function renderTeam() {
   html += `<div class="section">Rooms</div>`;
   if (S.call) html += callBar(S.call);
   html += `<div class="tiles">${ROOMS.map(roomTile).join("")}</div>`;
+  html += `<button class="office-button" data-action="office" title="See everyone in the rooms, walk around and hang out">${OFFICE_ICON}<span>Virtual Office</span><i>↗</i></button>`;
   html += `<div class="section">Team <span>· ${online} online</span></div>`;
   if (S.notice) html += `<div class="notice">${esc(S.notice)}</div>`;
   if (S.me) html += meRow(S.me);
@@ -1545,56 +1597,23 @@ function openMenu(anchor: HTMLElement, items: string) {
   if (needed > window.innerHeight) void invoke("set_panel_height", { height: needed });
 }
 
+/** Plays a sound for me and everyone in my room; without one, stops it. */
+function playToRoom(id?: string) {
+  if (id) playClip(id); else stopClip();
+  if (room && S.call) void room.localParticipant.publishData(new TextEncoder().encode(id ?? "stop"), { reliable: true, topic: "soundboard" });
+}
+
 /** The soundboard grid: click a sound to play it (for the whole room when in one). */
 function soundboardMenu(anchor: HTMLElement) {
-  const who = S.call ? `Everyone in Room ${S.call.number} hears it.` : "Only you hear it. Join a room to play it for others.";
-  openMenu(
-    anchor,
-    `<div class="sb-head"><b>Soundboard</b><button data-action="sb-stop" title="${S.call ? "Stop the sound for everyone in the room" : "Stop the sound"}">■ Stop</button></div>
-     <div class="label">${who}</div>
-     <div class="sb-grid">${soundboardGrid()}</div>`,
-  );
+  openMenu(anchor, soundboardCard(S.call?.number));
   menuEl!.classList.add("soundboard");
 }
 
-// Favourite sounds, in the order they were hearted.
-const FAVOURITES_KEY = "soundboardFavourites";
-function favourites(): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(FAVOURITES_KEY) ?? "[]") as string[];
-    return list.filter((id) => CLIPS.some((c) => c.id === id));
-  } catch {
-    return [];
-  }
-}
-
-function toggleFavourite(id: string) {
-  const list = favourites();
-  const at = list.indexOf(id);
-  if (at >= 0) list.splice(at, 1);
-  else list.push(id);
-  localStorage.setItem(FAVOURITES_KEY, JSON.stringify(list));
+function toggleFavouriteSound(id: string) {
+  toggleFavourite(id);
   // Redraw just the grid, keeping the scroll position.
   const grid = menuEl?.querySelector<HTMLElement>(".sb-grid");
-  if (grid) {
-    const top = grid.scrollTop;
-    grid.innerHTML = soundboardGrid();
-    grid.scrollTop = top;
-  }
-}
-
-/** Favourites first (in the order they were hearted), then everything else. */
-function soundboardGrid() {
-  const starred = favourites();
-  const tile = (id: string, favourite: boolean) => {
-    const c = CLIPS.find((x) => x.id === id)!;
-    return `<button data-action="sb" data-id="${esc(c.id)}" title="${esc(c.title)}"><span>${clipEmoji(c.title)}</span>${esc(c.title)}<i class="fav${
-      favourite ? " on" : ""
-    }" data-action="sb-fav" data-id="${esc(c.id)}" title="${favourite ? "Remove from favourites" : "Add to favourites"}">${favourite ? "♥" : "♡"}</i></button>`;
-  };
-  const rest = CLIPS.filter((c) => !starred.includes(c.id)).map((c) => tile(c.id, false)).join("");
-  if (!starred.length) return rest;
-  return `<div class="sb-section">Favourites</div>${starred.map((id) => tile(id, true)).join("")}<div class="sb-section">All sounds</div>${rest}`;
+  if (grid) redrawSoundboard(grid);
 }
 
 /** Settings → Ringtone: every sound, with a preview when you point at one. */
@@ -1735,19 +1754,14 @@ document.addEventListener("click", (event) => {
     case "soundboard":
       return menuEl?.classList.contains("soundboard") ? closeMenu() : soundboardMenu(target);
     case "sb-fav":
-      return id && toggleFavourite(id);
+      return id && toggleFavouriteSound(id);
     case "sb":
-      playClip(id!);
-      if (room && S.call) {
-        void room.localParticipant.publishData(new TextEncoder().encode(id!), { reliable: true, topic: "soundboard" });
-      }
-      return;
+      return playToRoom(id!);
     case "sb-stop":
-      stopClip();
-      if (room && S.call) {
-        void room.localParticipant.publishData(new TextEncoder().encode("stop"), { reliable: true, topic: "soundboard" });
-      }
-      return;
+      return playToRoom();
+    case "office":
+      closeMenu();
+      return void invoke("open_office");
     case "ringtone-list":
       return ringtoneMenu();
     case "ringtone": {

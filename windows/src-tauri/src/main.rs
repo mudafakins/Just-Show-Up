@@ -16,9 +16,10 @@ const PANEL_WIDTH: f64 = 320.0;
 
 /// Every webview on Windows shares one WebView2 environment, so they must all use the
 /// same browser arguments. These let ringtones and teammates' voices play without a
-/// click first, and keep audio and timers running while the panel is hidden.
+/// click first, let the virtual office ask the panel to share the screen, and keep audio
+/// and timers running while the panel is hidden.
 #[cfg(windows)]
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,GetDisplayMediaRequiresUserActivation \
     --autoplay-policy=no-user-gesture-required \
     --disable-background-timer-throttling --disable-renderer-backgrounding \
     --disable-backgrounding-occluded-windows";
@@ -373,35 +374,6 @@ fn set_overlay_interactive(app: AppHandle, on: bool) {
 /// `focus` is false when a teammate's coin flip opens it: show it, don't steal focus.
 /// Async for the same reason as `open_overlay`: creating a webview on the main thread
 /// never finishes on Windows.
-/// The office needs a bigger window than the other games: resizes it, no larger than
-/// the screen, keeping the top middle where it is.
-#[tauri::command]
-async fn fit_games(app: AppHandle, office: bool, island: bool) -> Result<(), String> {
-    let Some(window) = app.get_webview_window("games") else {
-        return Ok(());
-    };
-    if window.is_maximized().unwrap_or(false) {
-        return Ok(());
-    }
-    let error = |e: tauri::Error| e.to_string();
-    let scale = window.scale_factor().map_err(error)?;
-    let (mut width, mut height) = if island { (960.0, 780.0) } else if office { (900.0, 700.0) } else { (580.0, 600.0) };
-    let old = window.outer_size().map_err(error)?.to_logical::<f64>(scale);
-    let at = window.outer_position().map_err(error)?.to_logical::<f64>(scale);
-    let (mut x, mut y) = (at.x + (old.width - width) / 2.0, at.y);
-    if let Some(monitor) = window.current_monitor().map_err(error)? {
-        let size = monitor.size().to_logical::<f64>(scale);
-        let origin = monitor.position().to_logical::<f64>(scale);
-        // Leave room for the taskbar and the title bar.
-        width = f64::min(width, size.width - 40.0);
-        height = f64::min(height, size.height - 110.0);
-        x = x.min(origin.x + size.width - width - 20.0).max(origin.x + 20.0);
-        y = y.min(origin.y + size.height - height - 90.0).max(origin.y + 10.0);
-    }
-    window.set_size(tauri::LogicalSize::new(width, height)).map_err(error)?;
-    window.set_position(tauri::LogicalPosition::new(x, y)).map_err(error)
-}
-
 #[tauri::command]
 async fn open_games(app: AppHandle, focus: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("games") {
@@ -418,6 +390,34 @@ async fn open_games(app: AppHandle, focus: bool) -> Result<(), String> {
         .min_inner_size(520.0, 560.0)
         .theme(Some(tauri::Theme::Dark))
         .focused(focus)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Opens the virtual office, or brings it back. As big as it likes to be, but no larger
+/// than the screen.
+#[tauri::command]
+async fn open_office(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("office") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let (mut width, mut height) = (976.0, 776.0);
+    if let Some(monitor) = app.primary_monitor().ok().flatten() {
+        let screen = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        // Leave room for the taskbar and the title bar.
+        width = f64::min(width, screen.width - 40.0);
+        height = f64::min(height, screen.height - 110.0);
+    }
+    builder(&app, "office", "office.html")
+        .title("Virtual Office")
+        .inner_size(width, height)
+        .min_inner_size(f64::min(width, 640.0), f64::min(height, 540.0))
+        .theme(Some(tauri::Theme::Dark))
         .center()
         .build()
         .map_err(|e| e.to_string())?;
@@ -456,7 +456,7 @@ fn main() {
             set_overlay_interactive,
             set_picking,
             open_games,
-            fit_games,
+            open_office,
             quit
         ])
         .setup(|app| {
@@ -510,8 +510,9 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the Games window hides it, so a game in progress keeps its place.
-            if window.label() == "games" {
+            // Closing the Games window or the office hides it, so a game in progress and my
+            // place in the office are kept.
+            if window.label() == "games" || window.label() == "office" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
