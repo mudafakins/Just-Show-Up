@@ -609,7 +609,7 @@ extension AppDelegate {
             fun("and ends", mate.showing(id(1), now.timeIntervalSinceReferenceDate) == nil && office.myReaction == nil)
             fun("nothing I used joined a call", joins.isEmpty)
 
-            // Round one: lights, hoop, rock paper scissors, pet.
+            // Round one: lights, hoop, pet.
             office.stop()
             @MainActor func click(_ s: OfficeStore, _ x: Double, _ y: Double) { s.click(CGPoint(x: x, y: y)) }
             fun("the pet's places are open floor", OfficePet.haunts.allSatisfy { OfficePlan.isOpen($0) })
@@ -655,38 +655,7 @@ extension AppDelegate {
             fun("a miss doesn't", office.hoopScore == scored && office.balls[0].holder == nil && OfficePlan.room(at: office.balls[0].rest) == 0)
             fun("closer is easier", OfficeStore.chance(CGPoint(x: 150, y: 310)) > 0.85 && OfficeStore.chance(CGPoint(x: 500, y: 320)) < 0.2)
 
-            // Rock paper scissors
             both(3)
-            @MainActor func body(_ s: OfficeStore, _ n: Int) -> CGPoint { let w = s.walkers[id(n)]!; return CGPoint(x: w.position.x, y: w.position.y - 12) }
-            office.click(body(office, 2)); both(5)
-            fun("I go over to challenge someone", office.prompt == .pick(id(2)) && hypot(office.walkers[id(1)]!.position.x - office.walkers[id(2)]!.position.x, office.walkers[id(1)]!.position.y - office.walkers[id(2)]!.position.y) < 45)
-            office.pick(.paper); both(0.3)
-            fun("they're asked", mate.prompt == .asked(id(1)) && office.prompt == .waiting(id(2)))
-            fun("my move isn't given away", mate.play.challenge?.mine == nil && mate.play.reveals.isEmpty)
-            mate.pick(.rock); both(1.5)
-            let mt = now.timeIntervalSinceReferenceDate
-            fun("paper beats rock on both screens", office.duel(id(1), mt)?.result == 1 && office.duel(id(2), mt)?.result == -1 && mate.duel(id(1), mt)?.result == 1 && mate.duel(id(2), mt)?.move == .rock && office.note?.hasPrefix("You win") == true && office.prompt == nil && mate.prompt == nil)
-            do {
-                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("rps.png")) }
-            }
-            both(5)
-            fun("then it's over", office.duel(id(1), now.timeIntervalSinceReferenceDate) == nil && office.note == nil)
-            office.offerGame(to: id(2)); both(4); office.pick(.rock); both(0.3); mate.dismissPrompt(); both(0.3)
-            fun("they can say no", office.prompt == nil && office.play.challenge == nil && office.note?.contains("can't play") == true)
-            office.offerGame(to: id(2)); both(1); office.pick(.rock); both(18)
-            fun("no answer ends it", office.prompt == nil && mate.prompt == nil && office.note?.contains("didn't answer") == true)
-            // Both ask at the same moment.
-            var crossing: [(OfficeStore, OfficeSignal)] = []
-            office.send = { crossing.append((mate, wire($0))) }; mate.send = { crossing.append((office, wire($0))) }
-            office.offerGame(to: id(2)); mate.offerGame(to: id(1)); both(0.1); office.pick(.scissors); mate.pick(.paper)
-            while !crossing.isEmpty { let next = crossing.removeFirst(); next.0.receive(next.1) }
-            both(1.5)
-            let ct = now.timeIntervalSinceReferenceDate
-            fun("asked at once: one game, same result", office.duel(id(1), ct)?.result == 1 && mate.duel(id(1), ct)?.result == 1 && office.play.reveals.count == 1 && mate.play.reveals.count == 1 && office.play.challenge == nil && mate.play.challenge == nil)
-            office.send = { mate.receive(wire($0)) }; mate.send = { office.receive(wire($0)) }
-            let six = people[6].room; both(4); office.offerGame(to: id(7))
-            fun("not when they're on Do Not Disturb", six == 0 && office.prompt == nil && office.note?.contains("Do Not Disturb") == true)
-
             // The pet
             for s in [office, mate] { s.play.petStays = CGPoint(x: 236, y: 306) }
             both(9)
@@ -920,11 +889,11 @@ extension AppDelegate {
             }
             office.hover(nil)
             office.hourOverride = nil
-            office.prompt = .asked(id(2))
+            office.prompt = .music
             // The party on the real window (its lights aren't part of the picture).
             office.roster = { people }
             office.start(); try? await Task.sleep(for: .seconds(1.5))
-            office.prompt = .asked(id(2))
+            office.prompt = .music
             try? await Task.sleep(for: .seconds(0.4))
             await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("party.png"))
             office.stop(); office.prompt = nil
@@ -948,7 +917,7 @@ extension AppDelegate {
             }
             office.hourOverride = nil
             // For comparing with the Windows app: the island without people, at a fixed moment.
-            for hour in [7, 12, 18.5, 23] {
+            for hour in [7, 12, 18.5, 23] as [Double] {
                 let sky = IslandSky.at(hour: hour), m = Pixmap(IslandScenery.width, IslandScenery.height), t = 1234.5
                 m.copy(from: IslandScenery.ground(sky))
                 IslandScenery.clouds(m, sky, t)
@@ -975,14 +944,7 @@ extension AppDelegate {
             office.note = nil
             office.screen = nil
             office.prompt = nil
-            office.send = { s in
-                guard s.kind == "rps", let to = s.to else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.6))
-                    if s.stage == "ask" { office.receive(OfficeSignal(kind: "rps", from: to, to: id(1), game: s.game, stage: "answer", pick: .random(in: 0 ... 2))) }
-                    if s.stage == "answer" { office.receive(OfficeSignal(kind: "rps", from: to, to: id(1), game: s.game, stage: "show", pick: .random(in: 0 ... 2), pick2: s.pick)) }
-                }
-            }
+            office.send = { _ in }
             var tick = 0
             while true {
                 try? await Task.sleep(for: .seconds(2.5))
@@ -1005,9 +967,6 @@ extension AppDelegate {
                         return [500 + Int(x * 12), 280 - Int(y * 12)]
                     }
                     office.receive(OfficeSignal(kind: "board", from: id(2), board: .init(room: 1, wipes: 0, lines: [.init(id: "heart", by: id(2), n: 1, c: 2, p: heart)])))
-                }
-                if tick % 24 == 10, let near = people.dropFirst().first(where: { $0.room == people[0].room && !$0.dnd }) {
-                    office.receive(OfficeSignal(kind: "rps", from: near.id, to: id(1), game: UUID().uuidString, stage: "ask"))
                 }
                 if tick % 12 == 6 { people[7].lie.toggle() }
                 // Some of them take it easy.

@@ -18,8 +18,6 @@ enum OfficeThing: Hashable {
     // See OfficePlay.swift
     case lamp(Int), party(Int), fan(Int)
     case hoop, pet
-    /// Someone to play rock paper scissors with.
-    case play(UUID)
     /// A room's whiteboard, a room's music player (0 is the beach's), and room 3's arcade machine.
     case board(Int), music(Int), arcade
     /// See OfficeRelax.swift

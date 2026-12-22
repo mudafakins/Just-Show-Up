@@ -41,8 +41,6 @@ struct OfficeSignal: Codable, Equatable {
     var shot: Int?
     // Kind "set": something shared changed. "hi" says which changes I know of.
     var record: OfficeRecord?, records: [String: Int]?
-    // Kind "rps", rock paper scissors: "ask", "answer" or "no", and "show" for everyone.
-    var to: UUID?, game: String?, stage: String?, pick: Int?, pick2: Int?
     // Kind "board": see OfficeBoard.swift. "hi" says how much of each board I have.
     var board: OfficeBoardNote?, boards: [Int]?
     /// Kind "me": see OfficeRelax.swift.
@@ -336,7 +334,7 @@ final class OfficeStore: ObservableObject {
         }
         intent = nil
         play.petPlan = nil
-        switch prompt { case .pet, .pick, .music: prompt = nil; default: break }
+        prompt = nil
         let zone = OfficePlan.clickedRoom(p)
         let others = walkers.filter { $0.key != me }.map(\.value.goal)
         // A free chair near the click wins; people click the seated character's middle.
@@ -389,7 +387,6 @@ final class OfficeStore: ObservableObject {
         case .bed: return 3
         case .lamp(let room), .party(let room), .fan(let room): return room
         case .pet: return petZone
-        case .play(let id): return walkers[id]?.person.room ?? 0
         case .board(let room), .music(let room): return room
         case .arcade: return 3
         }
@@ -433,7 +430,7 @@ final class OfficeStore: ObservableObject {
         guard let me = myID(), let w = walkers[me] else { return }
         intent = nil
         play.petPlan = nil
-        switch prompt { case .pet, .pick, .music: prompt = nil; default: break }
+        prompt = nil
         func walk(to spot: CGPoint) { intent = (thing, spot); myTarget = spot; myLie = false }
         switch thing {
         case .drink(let zone):
@@ -451,7 +448,6 @@ final class OfficeStore: ObservableObject {
         case .fan(let room): toggle(.fan, room)
         case .hoop: if isHoldingBall { shoot(from: w.position) } else { chase(0) }
         case .pet: meetPet()
-        case .play(let id): offerGame(to: id)
         case .relax(let act): start(act)
         case .board(let room): screen = .board(room)
         case .music(let zone): play.musicZone = zone; prompt = .music
@@ -709,11 +705,6 @@ final class OfficeStore: ObservableObject {
                 OfficeFunArt.spark(m, Int((w.position.x + other.position.x) / 2) + 4, Int((w.position.y + other.position.y) / 2) - 22, age)
             }
         }
-        for w in people {
-            guard let duel = duel(w.person.id, t) else { continue }
-            let head = headTop(w), busy = w.person.hand || w.person.talking || w.person.dnd || w.person.muted
-            OfficePlayArt.move(m, head.x, head.y - (busy ? 13 : 0), duel)
-        }
         if let age = cheer(t) { OfficeFunArt.over(m, .party, Int(OfficeBall.hoop.x), 250, age) }
         return m.image()
     }
@@ -780,9 +771,6 @@ final class OfficeStore: ObservableObject {
                 pose.step = w.isSeated ? 0 : 1 + beat % 2
                 hop = -Int(3 * abs(sin(age * 5 * .pi)))
             }
-        }
-        if let duel = duel(w.person.id, t), !w.isWalking {
-            if duel.age < OfficePlayState.suspense { pose.armUp = 1 + Int(duel.age * 6) % 2 } else if duel.result > 0 { pose.armUp = 1; hop = -Int(3 * abs(sin(duel.age * 7))) }
         }
         if w.person.room == 0, !w.isWalking, !lie.lying, let age = cheer(t) { pose.armUp = 1 + Int(age * 6) % 2 }
         if isBusyWithHands(w.person.id, t) { pose.armUp = 1 + Int(t * 9) % 2 }

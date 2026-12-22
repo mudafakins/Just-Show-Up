@@ -1,9 +1,9 @@
 import SwiftUI
 
-// More to do in the virtual office: lights and fans, a basketball hoop, rock paper
-// scissors and a pet. What everyone shares (which lights are on, the score, where the pet
-// was told to stay) is a small record per thing: each change adds one to `n`, and the
-// highest wins, so all screens end up the same.
+// More to do in the virtual office: lights and fans, a basketball hoop and a pet. What
+// everyone shares (which lights are on, the score, where the pet was told to stay) is a
+// small record per thing: each change adds one to `n`, and the highest wins, so all
+// screens end up the same.
 
 struct OfficeRecord: Codable, Equatable {
     var key: String
@@ -36,23 +36,11 @@ struct OfficeRecord: Codable, Equatable {
 
 /// What the small bar over the office is asking me.
 enum OfficePrompt: Equatable {
-    case pet
-    /// My move against someone I'm challenging, or someone who challenged me.
-    case pick(UUID), asked(UUID)
-    case waiting(UUID)
-    case music
+    case pet, music
 }
 
 /// What's open over the office.
 enum OfficeScreen: Equatable { case board(Int), arcade }
-
-enum OfficeMove: Int, CaseIterable {
-    case rock, paper, scissors
-    var emoji: String { ["🪨", "📄", "✂️"][rawValue] }
-    var name: String { ["Rock", "Paper", "Scissors"][rawValue] }
-    func beats(_ o: OfficeMove) -> Bool { (rawValue + 2) % 3 == o.rawValue }
-    var verb: String { self == .paper ? "covers" : self == .scissors ? "cuts" : "breaks" }
-}
 
 /// The island's dog. It walks to its goal on every screen by itself.
 struct OfficePet {
@@ -118,11 +106,6 @@ struct OfficePlayState {
     var petPlan: Int?
     /// Which music player the bar is about.
     var musicZone = 0
-    struct Challenge { var game: String, with: UUID, mine: OfficeMove?, incoming: Bool, until: Double }
-    var challenge: Challenge?
-    struct Reveal { var a: UUID, b: UUID, first: OfficeMove, second: OfficeMove, since: Double }
-    var reveals: [Reveal] = []
-    static let suspense = 1.0, revealSeconds = 3.8
     var noteUntil = 0.0
     /// How strong each room's party lights are now, 0 to 1.
     var party = [0.0, 0, 0, 0]
@@ -143,12 +126,11 @@ struct OfficePlayState {
 extension OfficeStore {
     // MARK: What everyone shares
 
-    /// Something from the team: a ball, a record or a game.
+    /// Something from the team: a ball, a record or a drawing.
     func receive(_ s: OfficeSignal) {
         switch s.kind {
         case "ball": receiveBall(s)
         case "set": receiveRecord(s)
-        case "rps": receiveGame(s)
         case "board": receiveBoard(s)
         default: break
         }
@@ -259,113 +241,6 @@ extension OfficeStore {
         return age > 0 && age < 2 ? age : nil
     }
 
-    // MARK: Rock paper scissors
-
-    func offerGame(to id: UUID) {
-        guard let me = myID(), let mine = walkers[me], let them = walkers[id] else { return }
-        guard !them.person.dnd else { say("\(them.person.name) is on Do Not Disturb"); return }
-        guard play.challenge == nil else { return }
-        prompt = .pick(id)
-        // Go and stand next to them.
-        guard hypot(mine.position.x - them.position.x, mine.position.y - them.position.y) > 34 else { return }
-        let others = walkers.filter { $0.key != me }.map(\.value.goal)
-        let spots = [18.0, -18].compactMap { OfficePlan.nearestOpen(CGPoint(x: them.goal.x + $0, y: them.goal.y), within: 40) }
-            .filter { s in OfficePlan.room(at: s) == mine.person.room && !others.contains { hypot($0.x - s.x, $0.y - s.y) < 6 } }
-        if let spot = spots.min(by: { hypot($0.x - mine.position.x, $0.y - mine.position.y) < hypot($1.x - mine.position.x, $1.y - mine.position.y) }) { walkMe(to: spot) }
-    }
-
-    func pick(_ move: OfficeMove) {
-        guard let me = myID() else { return }
-        switch prompt {
-        case .pick(let id):
-            let game = UUID().uuidString
-            // A little longer than they get, for the message to travel.
-            play.challenge = .init(game: game, with: id, mine: move, incoming: false, until: clock.timeIntervalSinceReferenceDate + 17)
-            prompt = .waiting(id)
-            send(OfficeSignal(kind: "rps", from: me, to: id, game: game, stage: "ask"))
-        case .asked(let id):
-            guard let c = play.challenge else { return }
-            prompt = nil
-            play.challenge?.mine = move
-            play.challenge?.until = clock.timeIntervalSinceReferenceDate + 4
-            send(OfficeSignal(kind: "rps", from: me, to: id, game: c.game, stage: "answer", pick: move.rawValue))
-        default: break
-        }
-        OfficeSounds.click()
-    }
-
-    /// Closes the bar; someone who challenged me hears that I'm not playing.
-    func dismissPrompt() {
-        if case .asked(let id) = prompt, let me = myID(), let c = play.challenge {
-            send(OfficeSignal(kind: "rps", from: me, to: id, game: c.game, stage: "no"))
-        }
-        switch prompt { case .asked, .waiting: play.challenge = nil; default: break }
-        prompt = nil
-    }
-
-    private func receiveGame(_ s: OfficeSignal) {
-        guard let me = myID(), s.from != me, let to = s.to, let game = s.game, game.count <= 60 else { return }
-        let t = clock.timeIntervalSinceReferenceDate, name = walkers[s.from]?.person.name ?? "They"
-        if s.stage == "show" {
-            guard let a = s.pick.flatMap(OfficeMove.init), let b = s.pick2.flatMap(OfficeMove.init) else { return }
-            reveal(s.from, to, a, b, t)
-            if to == me, play.challenge?.game == game { play.challenge = nil }
-            return
-        }
-        guard to == me else { return }
-        switch s.stage {
-        case "ask":
-            func answer(_ stage: String, _ pick: OfficeMove? = nil) { send(OfficeSignal(kind: "rps", from: me, to: s.from, game: game, stage: stage, pick: pick?.rawValue)) }
-            if let c = play.challenge {
-                // We asked each other at once: one of the two games goes on, with the moves we both chose.
-                guard c.with == s.from, !c.incoming, let mine = c.mine else { answer("no"); return }
-                if me.uuidString < s.from.uuidString { return }
-                play.challenge = .init(game: game, with: s.from, mine: mine, incoming: true, until: t + 4)
-                prompt = nil
-                answer("answer", mine)
-                return
-            }
-            // My office is closed, or I don't want to be disturbed.
-            guard Date().timeIntervalSince(lastStep) < 3, walkers[me]?.person.dnd == false, walkers[s.from] != nil else { answer("no"); return }
-            play.challenge = .init(game: game, with: s.from, mine: nil, incoming: true, until: t + 15)
-            prompt = .asked(s.from)
-            OfficeSounds.pop()
-        case "answer":
-            guard let c = play.challenge, c.game == game, !c.incoming, c.with == s.from, let mine = c.mine, let theirs = s.pick.flatMap(OfficeMove.init) else { return }
-            play.challenge = nil
-            prompt = nil
-            send(OfficeSignal(kind: "rps", from: me, to: s.from, game: game, stage: "show", pick: mine.rawValue, pick2: theirs.rawValue))
-            reveal(me, s.from, mine, theirs, t)
-        case "no":
-            guard let c = play.challenge, c.game == game, !c.incoming else { return }
-            play.challenge = nil
-            prompt = nil
-            say("\(name) can't play right now")
-        default: break
-        }
-    }
-
-    private func reveal(_ a: UUID, _ b: UUID, _ first: OfficeMove, _ second: OfficeMove, _ t: Double) {
-        play.reveals.removeAll { t - $0.since > OfficePlayState.revealSeconds || [$0.a, $0.b].contains(a) || [$0.a, $0.b].contains(b) }
-        guard play.reveals.count < 12 else { return }
-        play.reveals.append(.init(a: a, b: b, first: first, second: second, since: t))
-        guard let me = myID(), me == a || me == b else { return }
-        let mine = me == a ? first : second, theirs = me == a ? second : first
-        let name = walkers[me == a ? b : a]?.person.name ?? "They"
-        soundsDue.append((t + OfficePlayState.suspense, { [weak self] in
-            if mine == theirs { OfficeSounds.pop(); self?.say("A draw: you both chose \(mine.name.lowercased())") }
-            else if mine.beats(theirs) { OfficeSounds.cheer(); self?.say("You win! \(mine.name) \(mine.verb) \(theirs.name.lowercased())") }
-            else { OfficeSounds.rim(); self?.say("\(name) wins: \(theirs.name.lowercased()) \(theirs.verb) \(mine.name.lowercased())") }
-        }))
-    }
-
-    /// Someone's part in a game being shown: their move, and 1 for a win, -1 for a loss.
-    func duel(_ id: UUID, _ t: Double) -> (move: OfficeMove, result: Int, age: Double)? {
-        guard let r = play.reveals.last(where: { ($0.a == id || $0.b == id) && t - $0.since < OfficePlayState.revealSeconds }) else { return nil }
-        let mine = r.a == id ? r.first : r.second, theirs = r.a == id ? r.second : r.first
-        return (mine, mine == theirs ? 0 : mine.beats(theirs) ? 1 : -1, max(0, t - r.since))
-    }
-
     // MARK: The pet
 
     var petName: String { "dog" }
@@ -456,16 +331,10 @@ extension OfficeStore {
             play.party[room] = fresh ? (on ? 1 : 0) : min(1, max(0, play.party[room] + (on ? dt : -dt) * 2))
         }
         if note != nil, t > play.noteUntil { note = nil }
-        if let c = play.challenge, t > c.until {
-            if !c.incoming { say("\(walkers[c.with]?.person.name ?? "They") didn't answer") }
-            play.challenge = nil
-            prompt = nil
-        }
         guard let me = myID(), let w = walkers[me] else { return }
         // Whoever or whatever the bar is about has gone elsewhere.
         switch prompt {
         case .pet where petZone != w.person.room: prompt = nil
-        case .pick(let id) where walkers[id]?.person.room != w.person.room: prompt = nil
         case .music where play.musicZone != w.person.room: prompt = nil
         default: break
         }
@@ -493,18 +362,11 @@ extension OfficeStore {
     static let musicSpots = [CGPoint(x: 434, y: 290)] + (1 ... 3).map { CGPoint(x: OfficePlan.left($0) + 90, y: 84) }
 
     func playThing(at p: CGPoint) -> OfficeThing? {
-        let pet = play.pet.position, me = myID()
+        let pet = play.pet.position
         if abs(p.x - pet.x) < 10, p.y > pet.y - 17, p.y < pet.y + 3 { return .pet }
         if abs(p.x - OfficeBall.hoop.x) < 17, p.y >= 232, p.y < 298 { return .hoop }
         for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
-        if !isHoldingBall {
-            let near = walkers.values.filter { w in
-                let at = staged(w, lastStep.timeIntervalSinceReferenceDate).position
-                return w.person.id != me && w.person.room == myRoom && abs(at.x - p.x) < 10 && p.y < at.y + 4 && p.y > at.y - 30
-            }
-            if let w = near.min(by: { abs($0.position.x - p.x) < abs($1.position.x - p.x) }) { return .play(w.person.id) }
-        }
         if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
         guard p.y < 86 else { return nil }
         for room in 1 ... 3 {
@@ -523,7 +385,6 @@ extension OfficeStore {
         switch thing {
         case .pet: "Click to meet the \(petName)"
         case .hoop: (isHoldingBall ? "Click to shoot" : "Click to fetch the ball, then shoot") + " · team score today: \(hoopScore)"
-        case .play(let id): walkers[id].map { $0.person.dnd ? "\($0.person.name) is on Do Not Disturb" : "Click to play rock paper scissors with \($0.person.name)" }
         case .lamp(let r): "Click to turn the lights \(isOn(.lamp, r) ? "off" : "on") for everyone here"
         case .party(let r): isOn(.party, r) ? "Click to stop the party lights" : "Click for party lights"
         case .fan(let r): "Click to turn the fan \(isOn(.fan, r) ? "off" : "on")"
@@ -549,16 +410,6 @@ struct OfficePromptBar: View {
                     choice("❤️", "Pet") { office.carePet(1) }
                     choice("🦴", "Feed") { office.carePet(2) }
                     choice("🐾", office.petFollows != nil && office.petFollows == office.myID() ? "Stop following" : "Follow me") { office.callPet() }
-                case .pick(let id):
-                    title("You against \(name(id)):")
-                    moves
-                case .asked(let id):
-                    title("\(name(id)) wants to play:")
-                    moves
-                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                        Text("\(max(0, Int(((office.play.challenge?.until ?? 0) - Date().timeIntervalSinceReferenceDate).rounded(.up))))")
-                            .font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.5)).frame(width: 18)
-                    }
                 case .music:
                     let on = office.tune(in: office.play.musicZone).tune
                     ForEach(OfficeTune.all.indices, id: \.self) { i in
@@ -566,16 +417,13 @@ struct OfficePromptBar: View {
                     }
                     if on > 0 { choice("⏹", "Stop") { office.putOn(0) } }
                     choice(office.isMusicMuted ? "🔇" : "🔊", office.isMusicMuted ? "Off for me" : "On for me") { office.isMusicMuted.toggle() }
-                case .waiting(let id):
-                    ProgressView().controlSize(.small)
-                    title("Waiting for \(name(id)) to choose…")
                 }
-                Button { office.dismissPrompt() } label: {
+                Button { office.prompt = nil } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.6)).frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(isAsked ? "Not now" : "Close")
-                .accessibilityLabel(isAsked ? "Not now" : "Close")
+                .help("Close")
+                .accessibilityLabel("Close")
             }
             .padding(.leading, 12)
             .padding(.trailing, 6)
@@ -584,14 +432,6 @@ struct OfficePromptBar: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
             .padding(.bottom, 12)
         }
-    }
-
-    private var isAsked: Bool { if case .asked = office.prompt { true } else { false } }
-    private func name(_ id: UUID) -> String { office.walkers[id]?.person.name ?? "them" }
-    private func title(_ s: String) -> some View { Text(s).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1) }
-
-    @ViewBuilder private var moves: some View {
-        ForEach(OfficeMove.allCases, id: \.self) { m in choice(m.emoji, m.name) { office.pick(m) } }
     }
 
     private func choice(_ emoji: String, _ text: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
@@ -713,31 +553,6 @@ enum OfficePlayArt {
     static func score(_ m: Pixmap, _ x: Int, _ top: Int, _ points: Int) {
         let s = "\(min(9999, points))"
         m.text(s, x + 17 - (s.count * 4 - 1) / 2, top + 3, 0xffd84d)
-    }
-
-    // MARK: Rock paper scissors
-
-    static func move(_ m: Pixmap, _ x: Int, _ y: Int, _ duel: (move: OfficeMove, result: Int, age: Double)) {
-        let waiting = duel.age < OfficePlayState.suspense
-        let hop = waiting ? Int(3 * abs(sin(duel.age * 3 * .pi))) : duel.result > 0 ? Int(2 * abs(sin(duel.age * 7))) : 0
-        let top = y - 17 - hop
-        let back = waiting || duel.result == 0 ? 0xffffff : duel.result > 0 ? 0xffd84d : 0x9298b5
-        m.soft(x - 8, top, 17, 17, ink); m.soft(x - 7, top + 1, 15, 15, back)
-        m.rect(x - 1, top + 17, 3, 1, ink)
-        let cx = x, cy = top + 8
-        switch waiting ? nil : duel.move {
-        case nil:
-            for i in 0 ..< 3 { m.rect(cx - 5 + i * 4, cy, 2, 2, Int(duel.age * 6) % 3 == i ? 0xe8505b : 0x8d93b0) }
-        case .rock:
-            m.ellipse(cx, cy + 1, 6, 4, 0x4a5070); m.ellipse(cx, cy, 5, 4, 0x7f88a8); m.rect(cx - 3, cy - 3, 3, 1, 0xb8c0d8); m.rect(cx + 1, cy + 1, 2, 1, 0x5d6584)
-        case .paper:
-            m.rect(cx - 4, cy - 5, 9, 11, 0x4d8dff); m.rect(cx - 3, cy - 4, 7, 9, 0xf6f8ff); for i in 0 ..< 3 { m.rect(cx - 2, cy - 2 + i * 2, 5, 1, 0x9fb0d8) }
-        case .scissors:
-            for i in 0 ..< 6 { m.rect(cx - 3 + i / 2, cy - 5 + i, 2, 1, 0x4a5070); m.rect(cx + 2 - i / 2, cy - 5 + i, 2, 1, 0x4a5070) }
-            for s in [-5, 2] { m.soft(cx + s, cy + 1, 4, 4, 0xe8505b); m.rect(cx + s + 1, cy + 2, 2, 2, back) }
-        }
-        guard !waiting, duel.result > 0 else { return }
-        m.rect(x - 4, top - 4, 9, 3, ink); for i in 0 ..< 3 { m.rect(x - 4 + i * 4, top - 6, 1, 3, 0xffd84d) }; m.rect(x - 3, top - 4, 7, 2, 0xffd84d) // a crown
     }
 
     // MARK: Pet
