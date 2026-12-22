@@ -83,7 +83,7 @@ final class GameStore: ObservableObject {
     enum Phase: String { case lobby, serving, playing, over }
 
     @Published var tab: Tab = .coin {
-        didSet { if tab != oldValue { GamesWindow.shared.fit(tab) } }
+        didSet { if tab != oldValue { GamesWindow.shared.fit(tab, office: office.style) } }
     }
 
     // Coin
@@ -476,7 +476,7 @@ final class GamesWindow {
             w.contentMinSize = NSSize(width: 560, height: 540)
             if w.frame.height < 540 + 28 { w.setContentSize(NSSize(width: max(w.frame.width, 560), height: 540)) }
             window = w
-            fit(games.tab)
+            fit(games.tab, office: games.office.style)
         }
         if activate {
             NSApp.activate(ignoringOtherApps: true)
@@ -497,9 +497,13 @@ final class GamesWindow {
     }
 
     /// The office needs a bigger window than the other games. Keeps the top middle in place.
-    func fit(_ tab: GameStore.Tab) {
+    func fit(_ tab: GameStore.Tab, office: OfficeStyle) {
         guard let window else { return }
-        let size = tab == .office ? NSSize(width: 880, height: 652) : NSSize(width: 560, height: 540)
+        var size = tab == .office ? office.window : NSSize(width: 560, height: 540)
+        // On a small screen the picture shrinks to fit.
+        if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
+            size = NSSize(width: min(size.width, screen.width - 20), height: min(size.height, screen.height - 40))
+        }
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
         frame.origin = NSPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
         if let screen = (window.screen ?? NSScreen.main)?.visibleFrame {

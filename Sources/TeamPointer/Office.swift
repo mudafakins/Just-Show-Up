@@ -32,8 +32,33 @@ struct OfficeSignal: Codable, Equatable {
     }
 }
 
+/// How my office looks. Only my own view: the floor plan is the same in both.
+enum OfficeStyle: String, CaseIterable {
+    case office = "Office", island = "Island"
+
+    /// The picture's size, and where the floor plan starts in it.
+    @MainActor var size: CGSize {
+        self == .office ? CGSize(width: OfficePlan.width, height: OfficePlan.height) : CGSize(width: IslandScenery.width, height: IslandScenery.height)
+    }
+    @MainActor var origin: CGPoint { self == .office ? .zero : CGPoint(x: IslandScenery.left, y: IslandScenery.top) }
+    /// The Games window's size for it.
+    var window: NSSize { self == .office ? NSSize(width: 880, height: 662) : NSSize(width: 976, height: 770) }
+}
+
 @MainActor
 final class OfficeStore: ObservableObject {
+    @Published var style = OfficeStyle(rawValue: UserDefaults.standard.string(forKey: "officeStyle") ?? "") ?? .office {
+        didSet {
+            guard style != oldValue else { return }
+            if savesStyle { UserDefaults.standard.set(style.rawValue, forKey: "officeStyle") }
+            GamesWindow.shared.fit(.office, office: style)
+        }
+    }
+    /// Off in the self-test, which mustn't change my choice.
+    var savesStyle = true
+    /// The self-test's clock, in hours; nil is the real one.
+    var hourOverride: Double?
+
     // Hooks from the team
     /// Everyone online, me included. My own `target` is ignored: this store has it.
     var roster: () -> [OfficePerson] = { [] }
@@ -262,17 +287,46 @@ final class OfficeStore: ObservableObject {
     // MARK: Drawing
 
     private let canvas = Pixmap(OfficePlan.width, OfficePlan.height)
+    private lazy var islandCanvas: Pixmap = {
+        let m = Pixmap(IslandScenery.width, IslandScenery.height)
+        m.originX = IslandScenery.left
+        m.originY = IslandScenery.top
+        return m
+    }()
+    /// The island's still parts, repainted when the light changes.
+    private var island: (sky: IslandSky, ground: Pixmap, roof: Pixmap)?
+
+    /// The sky over the island now, in steps of five minutes.
+    func sky(_ now: Date) -> IslandSky {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        return IslandSky.at(hour: hourOverride ?? Double(c.hour ?? 12) + Double((c.minute ?? 0) / 5 * 5) / 60)
+    }
 
     /// The whole office as it is at `now`, without names.
     func picture(now: Date) -> CGImage? {
-        let m = canvas, t = now.timeIntervalSinceReferenceDate
-        m.copy(from: OfficeScenery.ground)
+        let t = now.timeIntervalSinceReferenceDate, onIsland = style == .island
+        let m = onIsland ? islandCanvas : canvas
+        let sky = onIsland ? sky(now) : nil
+        if let sky {
+            if island?.sky != sky { island = (sky, IslandScenery.ground(sky), IslandScenery.roof(sky)) }
+            m.copy(from: island!.ground)
+            // The scenery round the house is placed on the whole picture.
+            m.originX = 0; m.originY = 0
+            // Clouds pass behind the house: the roof goes over them, and they stay above the walls.
+            IslandScenery.clouds(m, sky, t)
+            m.blit(island!.roof, 0, 0)
+            IslandScenery.sea(m, sky, t)
+            m.originX = IslandScenery.left; m.originY = IslandScenery.top
+            IslandScenery.beachAnimals(m, t)
+        } else {
+            m.copy(from: OfficeScenery.ground)
+        }
         for room in 1 ... 3 { wallScreen(m, room, t) }
 
         // Furniture and people from back to front.
         let people = walkers.values.sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
         var next = 0
-        for prop in OfficeScenery.props {
+        for prop in onIsland ? IslandScenery.props : OfficeScenery.props {
             while next < people.count, Double(people[next].position.y) < Double(prop.y) {
                 draw(people[next], m, t); next += 1
             }
@@ -285,6 +339,12 @@ final class OfficeStore: ObservableObject {
             let x = Int(w.position.x), y = Int(w.position.y), pulse = 0.35 + 0.2 * sin(t * 4)
             m.ellipse(x, y + 9, 15, 9, 0x7dffb0, pulse * 0.5)
             m.soft(x - 7, y + 5, 14, 8, 0x4be08a); m.rect(x - 1, y + 8, 2, 2, 0xffffff)
+        }
+        if let sky {
+            IslandScenery.fanBlades(m, t)
+            m.originX = 0; m.originY = 0
+            IslandScenery.gulls(m, sky, t)
+            m.originX = IslandScenery.left; m.originY = IslandScenery.top
         }
         for w in people { icons(w, m, t) }
         return m.image()
@@ -350,19 +410,23 @@ final class OfficeStore: ObservableObject {
 
     /// The screen on a room's wall: busy while someone there is sharing.
     private func wallScreen(_ m: Pixmap, _ room: Int, _ t: Double) {
-        let x = OfficePlan.left(room) + 114, y = 10, accent = OfficeScenery.themes[room - 1].accent
+        // The island's old televisions are smaller than the office's wall screens.
+        let tv = style == .island
+        let x = OfficePlan.left(room) + (tv ? 117 : 114), y = tv ? 14 : 10, wide = tv ? 38 : 56, tall = tv ? 26 : 33
+        let accent = tv ? IslandScenery.themes[room - 1].accent : OfficeScenery.themes[room - 1].accent
         if walkers.values.contains(where: { $0.person.room == room && $0.person.sharing }) {
-            m.rect(x, y, 56, 33, 0x123b36)
-            m.rect(x + 3, y + 3, 30, 2, 0x7dffb0); m.rect(x + 3, y + 7, 20, 1, 0x4fae86)
-            for i in 0 ..< 7 {
-                let h = 6 + Int(7 * (1 + sin(t * 1.7 + Double(i) * 0.9)))
-                m.rect(x + 4 + i * 7, y + 31 - h, 5, h, i % 2 == 0 ? 0x7dffb0 : accent)
+            m.rect(x, y, wide, tall, 0x123b36)
+            m.rect(x + 3, y + 3, wide * 30 / 56, 2, 0x7dffb0); m.rect(x + 3, y + 7, wide * 20 / 56, 1, 0x4fae86)
+            for i in 0 ..< (tv ? 5 : 7) {
+                let h = 6 + Int((tv ? 4.5 : 7) * (1 + sin(t * 1.7 + Double(i) * 0.9)))
+                m.rect(x + (tv ? 2 : 4) + i * 7, y + tall - 2 - h, 5, h, i % 2 == 0 ? 0x7dffb0 : accent)
             }
         } else {
-            for i in 0 ..< 56 {
-                let h = 13 + Int(4 * sin(t * 0.6 + Double(i) * 0.16 + Double(room)))
-                m.rect(x + i, y + 33 - h, 1, h, accent, 0.28)
-                m.rect(x + i, y + 33 - h / 2, 1, h / 2, accent, 0.28)
+            if tv { m.rect(x, y, wide, tall, 0x2b3350) }
+            for i in 0 ..< wide {
+                let h = tall * 13 / 33 + Int(4 * sin(t * 0.6 + Double(i) * 0.16 + Double(room)))
+                m.rect(x + i, y + tall - h, 1, h, accent, 0.28)
+                m.rect(x + i, y + tall - h / 2, 1, h / 2, accent, 0.28)
             }
         }
     }
@@ -379,7 +443,7 @@ struct OfficeView: View {
     var body: some View {
         VStack(spacing: 10) {
             GeometryReader { geo in
-                let scale = geo.size.width / Double(OfficePlan.width)
+                let scale = geo.size.width / office.style.size.width
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
                     Canvas { canvas, size in draw(canvas, size, scale, context.date) }
                 }
@@ -388,19 +452,29 @@ struct OfficeView: View {
                 .contentShape(Rectangle())
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     var room: Int?
-                    if case .active(let p) = phase { room = OfficePlan.clickedRoom(CGPoint(x: p.x / scale, y: p.y / scale)) }
+                    if case .active(let p) = phase { room = OfficePlan.clickedRoom(onPlan(p, scale)) }
                     if office.hoveredRoom != room { office.hoveredRoom = room }
                 }
-                .onTapGesture(coordinateSpace: .local) { p in office.click(CGPoint(x: p.x / scale, y: p.y / scale)) }
+                .onTapGesture(coordinateSpace: .local) { p in office.click(onPlan(p, scale)) }
                 .accessibilityElement()
                 .accessibilityLabel("Virtual office")
             }
-            .aspectRatio(Double(OfficePlan.width) / Double(OfficePlan.height), contentMode: .fit)
+            .aspectRatio(office.style.size, contentMode: .fit)
 
-            Text(caption)
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.55))
-                .frame(height: 16)
+            HStack {
+                Text(caption)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                Picker("Look", selection: $office.style) {
+                    ForEach(OfficeStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 140)
+                .help("How the office looks to you. Teammates choose their own.")
+            }
+            .frame(height: 26)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 14)
@@ -408,12 +482,22 @@ struct OfficeView: View {
         .onDisappear { office.stop() }
     }
 
+    /// From a point in the view to the floor plan.
+    private func onPlan(_ p: CGPoint, _ scale: Double) -> CGPoint {
+        let o = office.style.origin
+        return CGPoint(x: min(Double(OfficePlan.width) - 1, max(0, p.x / scale - o.x)), y: min(Double(OfficePlan.height) - 1, max(0, p.y / scale - o.y)))
+    }
+
     private var caption: String {
         let mine = office.myID().flatMap { office.walkers[$0]?.person.room } ?? 0
         if let room = office.hoveredRoom, room != mine {
-            return room == 0 ? "Click to leave \(Rooms.name(mine)) and go to the lounge" : "Click to join \(Rooms.name(room))"
+            return room == 0 ? "Click to leave \(Rooms.name(mine)) and go to the \(office.style == .island ? "beach" : "lounge")" : "Click to join \(Rooms.name(room))"
         }
         return "Click or use the arrow keys to walk · click a chair to sit · walk into a room to join it"
+    }
+
+    private static func colour(_ c: Int) -> Color {
+        Color(red: Double((c >> 16) & 255) / 255, green: Double((c >> 8) & 255) / 255, blue: Double(c & 255) / 255)
     }
 
     private func draw(_ canvas: GraphicsContext, _ size: CGSize, _ scale: Double, _ now: Date) {
@@ -425,11 +509,37 @@ struct OfficeView: View {
             cg.scaleBy(x: 1, y: -1)
             cg.draw(picture, in: CGRect(origin: .zero, size: size))
         }
+        let o = office.style.origin
+        func room(_ n: Int) -> CGRect {
+            // On the island the eaves hang over the top of the wall.
+            let top = office.style == .island ? 5.0 : 0
+            return CGRect(x: (Double(OfficePlan.left(n)) + o.x) * scale, y: (o.y + top) * scale,
+                          width: Double(OfficePlan.roomWidth) * scale, height: (Double(OfficePlan.floorEnd) - top) * scale)
+        }
+        var night = 0.0
+        if office.style == .island {
+            // The light outside: evening and night fall on everything but the rooms.
+            let sky = office.sky(now)
+            night = sky.night
+            var outside = Path(CGRect(origin: .zero, size: size))
+            for n in 1 ... 3 { outside.addRect(room(n)) }
+            canvas.fill(outside, with: .color(Self.colour(sky.tint).opacity(sky.tintAmount)), style: FillStyle(eoFill: true))
+            for n in 1 ... 3 where night > 0 && office.light[n] > 0 {
+                canvas.fill(Path(room(n)), with: .color(.orange.opacity(0.13 * night * office.light[n])))
+                // Lamplight spilling out of the door
+                let glow = Color(red: 1, green: 0.75, blue: 0.35).opacity(0.5 * night * office.light[n])
+                let door = CGPoint(x: (Double(OfficePlan.center(n)) + o.x) * scale, y: (Double(OfficePlan.floorEnd) + o.y) * scale)
+                let sand = CGRect(x: door.x - 46 * scale, y: door.y, width: 92 * scale, height: 46 * scale)
+                canvas.fill(Path(sand), with: .radialGradient(Gradient(colors: [glow, glow.opacity(0)]), center: door, startRadius: 0, endRadius: 45 * scale))
+            }
+            if night > 0 { // the attic lamp
+                let attic = CGRect(x: 305 * scale, y: 21 * scale, width: 14 * scale, height: 14 * scale)
+                canvas.fill(Path(ellipseIn: attic), with: .color(Color(red: 1, green: 0.8, blue: 0.4).opacity(0.6 * night)))
+            }
+        }
         // Nobody in a room: lights off.
-        for room in 1 ... 3 where office.light[room] < 1 {
-            let r = CGRect(x: Double(OfficePlan.left(room)) * scale, y: 0,
-                           width: Double(OfficePlan.roomWidth) * scale, height: Double(OfficePlan.floorEnd) * scale)
-            canvas.fill(Path(r), with: .color(Color(red: 0.03, green: 0.02, blue: 0.1).opacity(0.5 * (1 - office.light[room]))))
+        for n in 1 ... 3 where office.light[n] < 1 {
+            canvas.fill(Path(room(n)), with: .color(Color(red: 0.03, green: 0.02, blue: 0.1).opacity((0.5 + 0.15 * night) * (1 - office.light[n]))))
         }
         let me = office.myID()
         for w in office.walkers.values.sorted(by: { $0.position.y < $1.position.y }) {
@@ -439,7 +549,7 @@ struct OfficeView: View {
                     .font(.system(size: max(8, 6.4 * scale), weight: .semibold, design: .rounded))
                     .foregroundStyle(mine ? Color.black : Color.white)
             )
-            let text = name.measure(in: size), p = office.namePoint(w)
+            let text = name.measure(in: size), at = office.namePoint(w), p = CGPoint(x: at.x + o.x, y: at.y + o.y)
             let box = CGRect(x: p.x * scale - text.width / 2 - 5, y: p.y * scale - text.height / 2 - 1, width: text.width + 10, height: text.height + 2)
             canvas.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(mine ? .white : .black.opacity(0.6)))
             canvas.draw(name, at: CGPoint(x: box.midX, y: box.midY))

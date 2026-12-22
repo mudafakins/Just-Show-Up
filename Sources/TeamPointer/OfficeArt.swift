@@ -8,6 +8,8 @@ import Foundation
 final class Pixmap {
     let width: Int, height: Int
     let px: UnsafeMutablePointer<UInt32>
+    /// Where (0, 0) is, for drawing the floor plan inside a bigger picture.
+    var originX = 0, originY = 0
 
     init(_ width: Int, _ height: Int) {
         self.width = width
@@ -29,6 +31,7 @@ final class Pixmap {
     }
 
     func rect(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ c: Int, _ alpha: Double = 1) {
+        let x = x + originX, y = y + originY
         let x0 = max(0, x), x1 = min(width, x + w), y0 = max(0, y), y1 = min(height, y + h)
         guard x0 < x1, y0 < y1 else { return }
         let p = Self.pack(c)
@@ -60,6 +63,7 @@ final class Pixmap {
     }
 
     func blit(_ s: Pixmap, _ x: Int, _ y: Int, flipped: Bool = false) {
+        let x = x + originX, y = y + originY
         for sy in 0 ..< s.height where y + sy >= 0 && y + sy < height {
             for sx in 0 ..< s.width where x + sx >= 0 && x + sx < width {
                 let p = s.px[sy * s.width + (flipped ? s.width - 1 - sx : sx)]
@@ -96,6 +100,8 @@ final class Pixmap {
         "R": ["##.", "#.#", "##.", "#.#", "#.#"], "O": ["###", "#.#", "#.#", "#.#", "###"], "M": ["#.#", "###", "###", "#.#", "#.#"],
         "L": ["#..", "#..", "#..", "#..", "###"], "U": ["#.#", "#.#", "#.#", "#.#", "###"], "N": ["##.", "#.#", "#.#", "#.#", "#.#"],
         "G": ["###", "#..", "#.#", "#.#", "###"], "E": ["###", "#..", "##.", "#..", "###"],
+        "B": ["##.", "#.#", "##.", "#.#", "##."], "A": [".#.", "#.#", "###", "#.#", "#.#"], "C": ["###", "#..", "#..", "#..", "###"],
+        "H": ["#.#", "#.#", "###", "#.#", "#.#"],
         "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"], "3": ["###", "..#", ".##", "..#", "###"],
         "z": ["###", "..#", ".#.", "#..", "###"],
     ]

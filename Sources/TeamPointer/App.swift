@@ -441,6 +441,8 @@ extension AppDelegate {
             office.myID = { id(1) }
             office.roster = { people }
             office.sayHi = {}
+            office.savesStyle = false
+            office.style = .office
             office.join = { joins.append($0); people[0].room = $0 }
             office.leave = { joins.append(0); people[0].room = 0 }
 
@@ -522,6 +524,21 @@ extension AppDelegate {
             people[0].room = 2; people[1].room = 1; people[3].sharing = true; people[8].room = 3
             try? await Task.sleep(for: .seconds(1.5))
             await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("office-moving.png"))
+
+            // The island: the same people in the same places, at four times of day.
+            let before = office.walkers.mapValues(\.goal)
+            office.style = .island
+            people[8].room = 0
+            for (name, hour) in [("morning", 7.0), ("day", 12), ("sunset", 18.5), ("night", 23)] {
+                office.hourOverride = hour
+                try? await Task.sleep(for: .seconds(1))
+                await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("island-\(name).png"))
+            }
+            check("same places on the island", office.walkers.allSatisfy { $0.key == people[8].id || before[$0.key] == $0.value.goal })
+            let islandBegan = Date()
+            for n in 0 ..< 60 { _ = office.picture(now: Date() + Double(n) / 30) }
+            print(String(format: "OFFICE-SELFTEST one island picture takes %.1f ms", Date().timeIntervalSince(islandBegan) / 60 * 1000))
+            office.hourOverride = nil
             if !demo { exit(0) }
         }
     }
