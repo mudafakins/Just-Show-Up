@@ -195,8 +195,10 @@ enum IslandScenery {
                 for s in [17, 51] { all.append(Prop(picture: cushion(room, s == 17), x: x + d.0 + s - 10, top: d.1 - 11, y: d.1 - 4)) }
             }
             for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? fan : boards, x: x + 3, top: 206, y: 243))
+            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : boards, x: x + 3, top: 206, y: 243))
             all.append(Prop(picture: jug, x: x + 25, top: 206, y: 243, use: .drink(room)))
+            all.append(Prop(picture: OfficePlayArt.lantern, x: x + 1, top: 35, y: 77, use: .lamp(room)))
+            all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
             if room == 3 {
                 all.append(Prop(picture: hammock, x: x + 128, top: 206, y: 244, use: .bed))
             } else {
@@ -207,6 +209,7 @@ enum IslandScenery {
             all.append(Prop(picture: parasol(i), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
             all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i)))
         }
+        all.append(Prop(picture: OfficePlayArt.beachHoop, x: 111, top: 232, y: 297, use: .hoop))
         all.append(Prop(picture: drinks, x: 0, top: 252, y: 297, use: .drink(0)))
         all.append(Prop(picture: coolBox, x: 512, top: 262, y: 297))
         all.append(Prop(picture: palm(false), x: -34, top: 74, y: 300))
@@ -301,10 +304,10 @@ enum IslandScenery {
         m.rect(3, 26, 18, 3, 0xc98f56); m.rect(5, 29, 3, 8, 0x8a5a34); m.rect(16, 29, 3, 8, 0x8a5a34)
     }
 
-    /// The blades are drawn live.
-    private static let fan = made(24, 39) { m in
-        m.ellipse(12, 12, 10, 10, 0xdfe8ee); m.ellipse(12, 12, 8, 8, 0x9fb4c4)
-        m.rect(11, 22, 3, 12, 0xc4d2dc); m.soft(5, 33, 15, 4, 0x7f97aa)
+    /// A small guitar leaning on its stand.
+    private static let guitar = made(24, 39) { m in
+        m.rect(10, 3, 5, 4, 0x6e4228); m.rect(11, 7, 3, 14, 0x8a5a34); m.ellipse(12, 22, 6, 4, 0xd98a3d); m.ellipse(12, 29, 8, 6, 0xd98a3d); m.ellipse(12, 27, 3, 2, 0x4a2a1c)
+        m.rect(12, 7, 1, 25, 0xfff4e0); m.rect(9, 32, 7, 1, 0x4a2a1c); m.rect(5, 35, 3, 2, 0x4a2a1c); m.rect(16, 35, 3, 2, 0x4a2a1c)
     }
 
     private static let boards = made(24, 39) { m in
@@ -405,15 +408,6 @@ enum IslandScenery {
         m.rect(477, 409, x - 476, 1, 0xe9d9b0)
         m.soft(x, y, 46, 14, ink); m.rect(x + 2, y + 1, 42, 5, 0xfff4e0); m.rect(x + 3, y + 6, 40, 5, 0xe8505b); m.rect(x + 5, y + 2, 36, 3, 0x8a5a34)
         m.rect(x + 14, y + 1, 4, 4, woodLight); m.rect(x + 28, y + 1, 4, 4, woodLight); m.rect(x + 2, y + 12, 42, 1, 0xffffff, 0.6)
-    }
-
-    static func fanBlades(_ m: Pixmap, _ t: Double) {
-        let cx = OfficePlan.left(2) + 15, cy = 218
-        for k in 0 ..< 3 {
-            let a = t * 9 + Double(k) * 2.094
-            for r in 1 ..< 7 { m.rect(cx + Int((cos(a) * Double(r)).rounded()), cy + Int((sin(a) * Double(r)).rounded()), 2, 2, 0xf4fbff) }
-        }
-        m.rect(cx, cy, 2, 2, 0xe8505b)
     }
 
     private static let crab = [["#.......#", "##.o.o.##", ".#######.", "..#####..", ".#.#.#.#."], ["##.....##", ".#.o.o.#.", ".#######.", "..#####..", "#.#...#.#"]]

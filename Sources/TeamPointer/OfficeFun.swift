@@ -15,6 +15,11 @@ enum OfficeThing: Hashable {
     case seat(Int)
     /// Room 3's daybed, or the hammock on the island.
     case bed
+    // See OfficePlay.swift
+    case lamp(Int), party(Int), fan(Int)
+    case hoop, pet
+    /// Someone to play rock paper scissors with.
+    case play(UUID)
 }
 
 enum OfficeReaction: String, CaseIterable {
@@ -35,6 +40,8 @@ struct OfficeBall {
     var from: CGPoint, rest: CGPoint
     /// When that move started on this screen; nil when it's simply there.
     var start: Double?
+    /// Its last move was a shot at the hoop: 1 went in, 0 missed.
+    var shot: Int?
 
     static let handHeight = 9.0
 
@@ -53,6 +60,7 @@ struct OfficeBall {
     /// Where it is at `t`: its spot on the floor and its height above it.
     /// `hands` is where its holder stands; nil if they're not in the room (any more).
     func place(_ t: Double, hands: CGPoint?) -> (ground: CGPoint, height: Double, moving: Bool) {
+        if shot != nil, hands == nil { return shotPlace(t) }
         let end = hands ?? rest, endHeight = hands == nil ? 0 : Self.handHeight
         guard let start, t >= start else { return (end, endHeight, false) }
         let air = Self.airTime(from, end), age = t - start
@@ -109,7 +117,7 @@ enum OfficeSounds {
     static func clap() { make("office-clap", 0.3, 0.12) { t, hiss, _ in hiss * exp(-t * 55) * 0.9 } }
     static func pop() { make("office-pop", 0.2, 0.1) { t, _, _ in sin(2 * .pi * (420 + 2600 * t) * t) * exp(-t * 34) } }
 
-    private static func make(_ key: String, _ volume: Float, _ seconds: Double, _ wave: (_ t: Double, _ hiss: Double, _ low: Double) -> Double) {
+    static func make(_ key: String, _ volume: Float, _ seconds: Double, _ wave: (_ t: Double, _ hiss: Double, _ low: Double) -> Double) {
         guard isOn else { return }
         CoinSounds.play(key, volume: volume) {
             let n = Int(seconds * rate), hiss = CoinSounds.noise(n)

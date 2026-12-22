@@ -196,10 +196,11 @@ final class TeamStore: ObservableObject {
         games.office.roster = { [weak self] in self?.officeRoster() ?? [] }
         games.office.join = { [weak self] in self?.joinRoom($0) }
         games.office.leave = { [weak self] in self?.leaveRoom() }
-        games.office.sendBall = { [weak self] in self?.sendOffice($0) }
+        games.office.send = { [weak self] in self?.sendOffice($0) }
         games.office.sayHi = { [weak self] in
             guard let self, let me = self.me else { return }
-            self.sendOffice(OfficeSignal(kind: "hi", from: me.id, balls: self.games.office.balls.map(\.n)))
+            self.sendOffice(OfficeSignal(kind: "hi", from: me.id, balls: self.games.office.balls.map(\.n),
+                                         records: self.games.office.play.records.mapValues(\.n)))
         }
         engine.onGame = { [weak self] data, user in self?.games.receive(data, from: user) }
 
@@ -1023,17 +1024,8 @@ final class TeamStore: ObservableObject {
         guard let me, signal.from != me.id else { return }
         if signal.kind == "me" {
             officeInfo[signal.from] = signal
-        } else if signal.kind == "ball" {
-            games.office.receiveBall(signal)
         } else if signal.kind == "hi" {
-            // Someone who missed a ball being moved hears it from whoever moved it, or from
-            // anyone if that person has gone (or is asking, after a restart).
-            for (ball, known) in zip(games.office.balls, signal.balls ?? []) where ball.n > known {
-                guard let by = ball.by else { continue }
-                if by == me.id || by == signal.from || !teammates.contains(where: { $0.id == by && $0.isOnline }) {
-                    sendOffice(games.office.ballSignal(ball, from: me.id, still: true))
-                }
-            }
+            games.office.missed(signal) { id in teammates.contains { $0.id == id && $0.isOnline } }.forEach(sendOffice)
             officeWatchedUntil = Date().addingTimeInterval(45)
             officeSent = nil
             guard officeTimer == nil else { return }
@@ -1043,6 +1035,8 @@ final class TeamStore: ObservableObject {
             }
             RunLoop.main.add(timer, forMode: .common)
             officeTimer = timer
+        } else {
+            games.office.receive(signal)
         }
     }
 

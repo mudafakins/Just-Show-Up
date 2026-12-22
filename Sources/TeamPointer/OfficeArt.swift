@@ -103,6 +103,8 @@ final class Pixmap {
         "B": ["##.", "#.#", "##.", "#.#", "##."], "A": [".#.", "#.#", "###", "#.#", "#.#"], "C": ["###", "#..", "#..", "#..", "###"],
         "H": ["#.#", "#.#", "###", "#.#", "#.#"],
         "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"], "3": ["###", "..#", ".##", "..#", "###"],
+        "0": ["###", "#.#", "#.#", "#.#", "###"], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "###", "..#", "###"], "6": ["###", "#..", "###", "#.#", "###"],
+        "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "###"],
         "z": ["###", "..#", ".#.", "#..", "###"],
     ]
 
@@ -508,7 +510,7 @@ enum OfficeScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), sofa(Int), bed }
+        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop }
     }
 
     static let props: [Prop] = {
@@ -523,6 +525,8 @@ enum OfficeScenery {
             for wx in [x, x + 106] { all.append(Prop(picture: lowWall(room), x: wx, top: 243, y: 262)) }
             all.append(Prop(picture: room == 1 ? cabinet : room == 2 ? plant(big: true) : arcade, x: x + 3, top: 206, y: 243))
             all.append(Prop(picture: cooler, x: x + 25, top: 206, y: 243, use: .drink(room)))
+            all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 35, y: 77, use: .lamp(room)))
+            all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
             if room == 3 {
                 all.append(Prop(picture: daybed, x: x + 128, top: 206, y: 244, use: .bed))
             } else {
@@ -531,6 +535,7 @@ enum OfficeScenery {
             }
         }
         for (i, s) in OfficePlan.sofas.enumerated() { all.append(Prop(picture: sofa, x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i))) }
+        all.append(Prop(picture: OfficePlayArt.hoop, x: 111, top: 232, y: 297, use: .hoop))
         all.append(Prop(picture: coffeeBar, x: 4, top: 262, y: 297, use: .drink(0)))
         all.append(Prop(picture: snackBar, x: 512, top: 262, y: 297))
         return all.sorted { $0.y < $1.y }
