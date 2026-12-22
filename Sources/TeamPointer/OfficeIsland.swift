@@ -91,7 +91,7 @@ enum IslandScenery {
             let x = post * 185
             m.rect(x, 0, 5, OfficePlan.floorEnd, ink); m.rect(x + 1, 0, 3, OfficePlan.floorEnd, wood); m.rect(x + 1, 0, 1, OfficePlan.floorEnd, woodLight)
         }
-        m.text("BEACH", 270, 322, 0xc9a566)
+        m.text("BEACH", 334, 346, 0xc9a566)
         m.originX = 0; m.originY = 0
         return m
     }
@@ -210,6 +210,9 @@ enum IslandScenery {
             all.append(Prop(picture: parasol(i), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
             all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i)))
         }
+        all.append(Prop(picture: OfficeRelaxArt.campfire, x: 263, top: 309, y: 327, use: .relax(.fire)))
+        for s in OfficeActivity.fire.spots { all.append(Prop(picture: OfficeRelaxArt.log, x: Int(s.x) - 9, top: Int(s.y) - 1, y: Int(s.y))) }
+        all.append(Prop(picture: Pixmap(1, 1), x: 500, top: 340, y: 343, use: .relax(.castle)))
         all.append(Prop(picture: OfficePlayArt.boombox, x: 421, top: 255, y: 291, use: .music(0)))
         all.append(Prop(picture: boards, x: 484, top: 256, y: 293))
         all.append(Prop(picture: OfficePlayArt.beachHoop, x: 111, top: 232, y: 297, use: .hoop))
@@ -407,7 +410,7 @@ enum IslandScenery {
         // Jetty
         for k in 0 ..< 7 { m.rect(452, 398 + k * 5, 26, 5, ink); m.rect(453, 398 + k * 5, 24, 4, k % 2 == 0 ? woodLight : 0xb98050) }
         // Boat, tugging at its rope
-        let y = 410 + Int((1.6 * sin(t * 1.3)).rounded()), x = 490 + Int((1.5 * sin(t * 0.5)).rounded())
+        let y = 410 + Int((1.6 * sin(t * 1.3)).rounded()), x = 536 + Int((1.5 * sin(t * 0.5)).rounded())
         m.rect(477, 409, x - 476, 1, 0xe9d9b0)
         m.soft(x, y, 46, 14, ink); m.rect(x + 2, y + 1, 42, 5, 0xfff4e0); m.rect(x + 3, y + 6, 40, 5, 0xe8505b); m.rect(x + 5, y + 2, 36, 3, 0x8a5a34)
         m.rect(x + 14, y + 1, 4, 4, woodLight); m.rect(x + 28, y + 1, 4, 4, woodLight); m.rect(x + 2, y + 12, 42, 1, 0xffffff, 0.6)
@@ -430,7 +433,7 @@ enum IslandScenery {
         m.rect(cx, 345, 9, 1, 0x8a5a3a, 0.3)
         stamp(crab[moving ? Int(t * 10) % 2 : 0], cx, 340, false, ["#": 0xe8503f, "o": 0x2a1a24])
         // The turtle takes its time.
-        let slow = t.truncatingRemainder(dividingBy: 240), tx = 440 + Int(slow < 120 ? slow * 0.6 : (240 - slow) * 0.6)
+        let slow = t.truncatingRemainder(dividingBy: 240), tx = 330 + Int(slow < 120 ? slow * 0.6 : (240 - slow) * 0.6)
         m.rect(tx, 333, 13, 1, 0x8a5a3a, 0.3)
         stamp(turtle, tx, 328, slow >= 120, ["g": 0x4f9d55, "G": 0x8fd07a, "s": 0xb9c97a, "o": 0x2a1a24])
     }

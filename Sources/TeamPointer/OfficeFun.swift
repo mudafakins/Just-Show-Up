@@ -22,6 +22,8 @@ enum OfficeThing: Hashable {
     case play(UUID)
     /// A room's whiteboard, a room's music player (0 is the lounge's), and room 3's arcade machine.
     case board(Int), music(Int), arcade
+    /// See OfficeRelax.swift
+    case relax(OfficeActivity)
 }
 
 enum OfficeReaction: String, CaseIterable {
@@ -83,7 +85,7 @@ struct OfficeBall {
 }
 
 extension OfficePlan {
-    static func ballHome(_ zone: Int) -> CGPoint { zone == 0 ? CGPoint(x: 262, y: 330) : CGPoint(x: left(zone) + 118, y: 234) }
+    static func ballHome(_ zone: Int) -> CGPoint { zone == 0 ? CGPoint(x: 100, y: 344) : CGPoint(x: left(zone) + 118, y: 234) }
     static let bed = CGPoint(x: left(3) + 154, y: 232)
 
     /// Where to stand for a drink, best first.

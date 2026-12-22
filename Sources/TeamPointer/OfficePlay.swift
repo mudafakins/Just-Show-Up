@@ -26,6 +26,7 @@ struct OfficeRecord: Codable, Equatable {
         case "light1", "light2", "light3": return v.count == 3
         case "hoop": return v.count == 2 && v[0] < 100_000
         case "music0", "music1", "music2", "music3": return v.count == 2 && v[0] <= Double(OfficeTune.all.count) && v[0] == v[0].rounded()
+        case "castle": return v.count == 2 && v[0] <= Double(OfficeActivity.castleTop) && v[0] == v[0].rounded()
         case "arcade": return v == [Double(n)] && n < 1_000_000 && who != nil
         case "pet": return v.count == 4 && OfficePlan.isOpen(CGPoint(x: v[1], y: v[2]))
         default: return false
@@ -69,7 +70,7 @@ struct OfficePet {
     static let haunts: [CGPoint] = (1 ... 3).flatMap { r -> [CGPoint] in
         let x = Double(OfficePlan.left(r))
         return [CGPoint(x: x + 90, y: 226), CGPoint(x: x + 90, y: 140), CGPoint(x: x + 30, y: 150)]
-    } + [CGPoint(x: 280, y: 300), CGPoint(x: 100, y: 334), CGPoint(x: 236, y: 306), CGPoint(x: 330, y: 316), CGPoint(x: 470, y: 330), CGPoint(x: 440, y: 306)]
+    } + [CGPoint(x: 280, y: 296), CGPoint(x: 60, y: 336), CGPoint(x: 236, y: 306), CGPoint(x: 330, y: 316), CGPoint(x: 390, y: 346), CGPoint(x: 460, y: 312)]
 
     private static func roll(_ slot: Int) -> UInt32 {
         var h = UInt32(truncatingIfNeeded: slot) &* 2_654_435_761
@@ -421,7 +422,7 @@ extension OfficeStore {
             goal = OfficePet.haunt(slot(t))
         }
         if fresh || p.goal.x < 0 { p.position = goal; p.path = []; p.restSince = t - 10 }
-        else if goal != p.goal { p.path = p.position == goal ? [] : OfficePlan.path(from: p.position, to: goal) }
+        else if goal != p.goal { p.path = p.position == goal ? [] : OfficePlan.path(from: p.position, to: goal, island: style == .island) }
         p.goal = goal
         p.isWalking = !p.path.isEmpty
         var left = speed * dt
@@ -495,10 +496,12 @@ extension OfficeStore {
         let pet = play.pet.position, me = myID()
         if abs(p.x - pet.x) < 10, p.y > pet.y - 17, p.y < pet.y + 3 { return .pet }
         if abs(p.x - OfficeBall.hoop.x) < 17, p.y >= 232, p.y < 298 { return .hoop }
+        for act in OfficeActivity.allCases where act.isHit(p, island: style == .island) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if !isHoldingBall {
             let near = walkers.values.filter { w in
-                w.person.id != me && w.person.room == myRoom && abs(w.position.x - p.x) < 10 && p.y < w.position.y + 4 && p.y > w.position.y - 30
+                let at = staged(w, lastStep.timeIntervalSinceReferenceDate).position
+                return w.person.id != me && w.person.room == myRoom && abs(at.x - p.x) < 10 && p.y < at.y + 4 && p.y > at.y - 30
             }
             if let w = near.min(by: { abs($0.position.x - p.x) < abs($1.position.x - p.x) }) { return .play(w.person.id) }
         }
@@ -526,6 +529,7 @@ extension OfficeStore {
         case .fan(let r): "Click to turn the fan \(isOn(.fan, r) ? "off" : "on")"
         case .board: "Click to open the whiteboard"
         case .music(let z): tune(in: z).tune == 0 ? "Click to put some music on" : "Playing “\(OfficeTune.all[tune(in: z).tune - 1].name)” · click to change it"
+        case .relax(let act): act.hint(island: style == .island)
         case .arcade: "Click to play Rooftop Run" + (arcadeBest.map { " · team best: \($0.score)" + ($0.name.map { " by \($0)" } ?? "") } ?? "")
         default: nil
         }
@@ -591,6 +595,16 @@ struct OfficePromptBar: View {
     }
 
     private func choice(_ emoji: String, _ text: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        OfficeChoice(emoji: emoji, text: text, on: on, action: action)
+    }
+}
+
+struct OfficeChoice: View {
+    let emoji: String, text: String
+    var on = false
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(emoji).font(.system(size: 13))

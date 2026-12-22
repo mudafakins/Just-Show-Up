@@ -20,6 +20,8 @@ struct OfficePerson: Equatable {
     var lie = false
     /// An `OfficeReaction`, and a count so the same one can be sent twice.
     var react: String?, reactN = 0
+    /// An `OfficeActivity`, and what they have in hand.
+    var act: String?, item: String?, itemN = 0
 }
 
 /// One message on the team channel's "office" event. "hi" means my office is open, so
@@ -43,6 +45,8 @@ struct OfficeSignal: Codable, Equatable {
     var to: UUID?, game: String?, stage: String?, pick: Int?, pick2: Int?
     // Kind "board": see OfficeBoard.swift. "hi" says how much of each board I have.
     var board: OfficeBoardNote?, boards: [Int]?
+    /// Kind "me": see OfficeRelax.swift.
+    var act: String?, item: String?, itemN: Int?
 
     var target: CGPoint? {
         guard let x, let y, x.isFinite, y.isFinite, x >= 0, y >= 0,
@@ -129,6 +133,7 @@ final class OfficeStore: ObservableObject {
     /// Something to tell me for a moment, in place of the hint.
     @Published var note: String?
     @Published var screen: OfficeScreen?
+    @Published var doing: OfficeDoing?
     let music = OfficeMusic()
     /// Music in the office, on or off just for me.
     @Published var isMusicMuted = UserDefaults.standard.bool(forKey: OfficeMusic.mutedKey) {
@@ -139,8 +144,11 @@ final class OfficeStore: ObservableObject {
     static let drinkSeconds = 50.0
 
     /// When each person's cup and reaction started, on this screen.
-    private struct Effect { var drink: String?, drinkSince = 0.0, react: OfficeReaction?, reactN = 0, reactSince = 0.0 }
-    private var effects: [UUID: Effect] = [:]
+    struct Effect {
+        var drink: String?, drinkSince = 0.0, react: OfficeReaction?, reactN = 0, reactSince = 0.0
+        var act: OfficeActivity?, actSince = 0.0, left: (at: Double, by: CGPoint)?, item: String?, itemN = 0, itemSince = 0.0
+    }
+    private(set) var effects: [UUID: Effect] = [:]
     /// Now, or the self-test's clock when that's ahead.
     var clock: Date { max(Date(), lastStep) }
     var myDrink: String? { clock < drinkUntil ? drinkKind : nil }
@@ -197,6 +205,7 @@ final class OfficeStore: ObservableObject {
             people[i].lie = myLie
             people[i].drink = myDrink
             people[i].react = myReaction; people[i].reactN = reactionCount
+            people[i].act = doing?.act.rawValue; people[i].item = doing?.item; people[i].itemN = doing?.itemN ?? 0
         }
         let places = Self.places(people)
         let here = Set(people.map(\.id))
@@ -219,7 +228,7 @@ final class OfficeStore: ObservableObject {
             } else {
                 if w.goal != place.point {
                     w.goal = place.point; w.sits = place.sits; w.atDesk = place.atDesk
-                    w.path = w.position == place.point ? [] : OfficePlan.path(from: w.position, to: place.point)
+                    w.path = w.position == place.point ? [] : OfficePlan.path(from: w.position, to: place.point, island: style == .island)
                 }
                 Self.walk(&w, Self.speed * dt)
             }
@@ -319,10 +328,13 @@ final class OfficeStore: ObservableObject {
         let d = Self.keySpeed * dt / hypot(dx, dy)
         w.facing = Self.facing(dx, dy)
         // Sliding along walls: try each direction on its own.
+        let island = style == .island, inside = !OfficePlan.isFree(w.position, island)
+        // Round the furniture, unless I'm already in the middle of it.
+        func may(_ p: CGPoint) -> Bool { inside ? OfficePlan.isOpen(p) : OfficePlan.isFree(p, island) }
         let sideways = CGPoint(x: w.position.x + dx * d, y: w.position.y)
-        if OfficePlan.isOpen(sideways) { w.position = sideways }
+        if may(sideways) { w.position = sideways }
         let along = CGPoint(x: w.position.x, y: w.position.y + dy * d)
-        if OfficePlan.isOpen(along) { w.position = along }
+        if may(along) { w.position = along }
         w.walked += Self.keySpeed * dt
         w.path = []
         w.sits = false
@@ -352,7 +364,7 @@ final class OfficeStore: ObservableObject {
             .map { (spot: $0.point, d: hypot($0.point.x - p.x, $0.point.y - 6 - p.y)) }
             .filter { c in c.d < 14 && !others.contains { hypot($0.x - c.spot.x, $0.y - c.spot.y) < 1.5 } }
             .min { $0.d < $1.d }?.spot
-        let floor = OfficePlan.nearestOpen(p, within: 16).flatMap { OfficePlan.room(at: $0) == zone ? $0 : nil }
+        let floor = OfficePlan.nearestOpen(p, within: 16, island: style == .island).flatMap { OfficePlan.room(at: $0) == zone ? $0 : nil }
         if zone == w.person.room {
             if chair == nil, let floor, isHoldingBall {
                 kick(to: floor)
@@ -393,7 +405,7 @@ final class OfficeStore: ObservableObject {
         switch thing {
         case .drink(let zone), .ball(let zone): return zone
         case .person(let id): return walkers[id]?.person.room ?? 0
-        case .seat, .hoop: return 0
+        case .seat, .hoop, .relax: return 0
         case .bed: return 3
         case .lamp(let room), .party(let room), .fan(let room): return room
         case .pet: return petZone
@@ -409,7 +421,7 @@ final class OfficeStore: ObservableObject {
     }
 
     func ballPlace(_ ball: OfficeBall, _ t: Double) -> (ground: CGPoint, height: Double, moving: Bool) {
-        ball.place(t, hands: holder(of: ball).map { CGPoint(x: $0.position.x + 9, y: $0.position.y + ($0.isSeated ? 5 : 0)) })
+        ball.place(t, hands: holder(of: ball).map { staged($0, t) }.map { CGPoint(x: $0.position.x + 9, y: $0.position.y + ($0.isSeated ? 5 : 0)) })
     }
 
     func thing(at p: CGPoint) -> OfficeThing? {
@@ -460,6 +472,7 @@ final class OfficeStore: ObservableObject {
         case .hoop: if isHoldingBall { shoot(from: w.position) } else { chase(0) }
         case .pet: meetPet()
         case .play(let id): offerGame(to: id)
+        case .relax(let act): start(act)
         case .board(let room): screen = .board(room)
         case .music(let zone): play.musicZone = zone; prompt = .music
         case .arcade:
@@ -566,6 +579,7 @@ final class OfficeStore: ObservableObject {
             e.reactN = w.person.reactN
             e.reactSince = t
         }
+        updateRelax(w, &e, t, fresh: fresh)
         effects[w.person.id] = e
     }
 
@@ -582,6 +596,7 @@ final class OfficeStore: ObservableObject {
         let t = now.timeIntervalSinceReferenceDate
         for i in balls.indices { if let w = holder(of: balls[i]), OfficePlan.isOpen(w.position), OfficePlan.room(at: w.position) == i { balls[i].rest = w.position } }
         guard let me = myID(), let w = walkers[me] else { return }
+        relaxOn(t, w)
         // I left with it: it stays behind where I last stood.
         for ball in balls where ball.holder == me && ball.zone != w.person.room { moveBall(ball.zone, holder: nil, from: ball.rest, rest: ball.rest, still: true) }
         noteHolding()
@@ -664,7 +679,7 @@ final class OfficeStore: ObservableObject {
         }
 
         // Furniture, people and balls from back to front.
-        let people = walkers.values.sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
+        let people = walkers.values.map { staged($0, t) }.sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
         let places = balls.map { ballPlace($0, t) }
         var crowd: [(y: Double, draw: () -> Void)] = people.map { w in
             // Someone lying down is on top of the bed they're in.
@@ -682,6 +697,7 @@ final class OfficeStore: ObservableObject {
             case (.drink(let a), .drink(let b)): glows = a == b
             case (.seat(let a), .sofa(let b)): glows = a / 3 == b
             case (.bed, .bed), (.hoop, .hoop), (.arcade, .arcade): glows = true
+            case (.relax(let a), .relax(let b)): glows = a == b
             case (.lamp(let a), .lamp(let b)), (.fan(let a), .fan(let b)), (.music(let a), .music(let b)): glows = a == b
             default: glows = false
             }
@@ -691,6 +707,14 @@ final class OfficeStore: ObservableObject {
             case .fan(let room): OfficePlayArt.blades(m, prop.x, prop.top, on: isOn(.fan, room), t)
             case .music(let zone): OfficePlayArt.playing(m, prop.x, prop.top, island: onIsland, on: tune(in: zone).tune > 0, t)
             case .arcade: OfficePlayArt.machine(m, prop.x, prop.top, busy: someoneAtArcade, best: arcadeBest?.score, t)
+            case .relax(.fire):
+                let x = Int(OfficeActivity.fireplace.x)
+                if onIsland { OfficeRelaxArt.flames(m, x, 322, t) }
+                else { OfficeRelaxArt.toaster(m, prop.x, prop.top, busy: effects.values.contains { $0.act == .fire && $0.item == "toast" }, t) }
+            case .relax(.fish): if !onIsland { OfficeRelaxArt.swimmers(m, prop.x, prop.top, up: effects.values.contains { $0.act == .fish && $0.item == "bite" }, t) }
+            case .relax(.castle):
+                let c = castle(t), at = OfficeActivity.castlePlace
+                if onIsland { OfficeRelaxArt.sandcastle(m, Int(at.x), Int(at.y), c.level, falling: c.falling, t) } else { OfficeRelaxArt.tower(m, Int(at.x), Int(at.y), c.level, falling: c.falling, t) }
             case .hoop: OfficePlayArt.score(m, prop.x, prop.top, hoopScore)
             default: break
             }
@@ -709,7 +733,7 @@ final class OfficeStore: ObservableObject {
             m.originX = IslandScenery.left; m.originY = IslandScenery.top
         }
         // What people hold and throw, then what's over their heads.
-        for w in people { cup(w, m, t) }
+        for w in people { cup(w, m, t); drawRelax(w, m, t) }
         for (ball, at) in zip(balls, places) where at.moving || holder(of: ball) != nil { draw(ball, at, m, t) }
         for w in people { icons(w, m, t) }
         for w in people {
@@ -796,6 +820,7 @@ final class OfficeStore: ObservableObject {
             if duel.age < OfficePlayState.suspense { pose.armUp = 1 + Int(duel.age * 6) % 2 } else if duel.result > 0 { pose.armUp = 1; hop = -Int(3 * abs(sin(duel.age * 7))) }
         }
         if w.person.room == 0, !w.isWalking, !lie.lying, let age = cheer(t) { pose.armUp = 1 + Int(age * 6) % 2 }
+        if isBusyWithHands(w.person.id, t) { pose.armUp = 1 + Int(t * 9) % 2 }
         if pose.armUp == 0, !w.isWalking, walkers.values.contains(where: { o in
             showing(o.person.id, t)?.kind == .five && fivePartner(o)?.person.id == w.person.id
         }) { pose.armUp = 1 }
@@ -803,6 +828,11 @@ final class OfficeStore: ObservableObject {
             : w.person.talking ? -Int((t * 5 + seed).truncatingRemainder(dividingBy: 2))
             : Int((t * 0.9 + seed).truncatingRemainder(dividingBy: 2))
         let x = Int(w.position.x.rounded()), y = Int(w.position.y.rounded()) + (w.isSeated ? (w.atDesk ? 8 : 5) : 0)
+        if isSwimming(w.person.id, t) {
+            // Only what's above the water.
+            m.blit(OfficeSprites.person(OfficeLook(id: w.person.id, shirt: w.person.shirt), pose), x - 11, y - 30, rows: 19)
+            return
+        }
         if !w.isSeated { m.ellipse(x, y, 7, 2, 0x0a0820, 0.35) }
         m.blit(OfficeSprites.person(OfficeLook(id: w.person.id, shirt: w.person.shirt), pose), x - 11, y - 30 + bob)
     }
@@ -883,7 +913,9 @@ final class OfficeStore: ObservableObject {
 
     /// Where to write someone's name: under their feet, or on the desk they're at.
     func namePoint(_ w: Walker) -> CGPoint {
-        CGPoint(x: w.position.x, y: w.position.y + (w.isSeated ? (w.atDesk ? 25 : 12) : 7))
+        let w = staged(w, lastStep.timeIntervalSinceReferenceDate)
+        if isSwimming(w.person.id, lastStep.timeIntervalSinceReferenceDate) { return CGPoint(x: w.position.x, y: w.position.y - 37) }
+        return CGPoint(x: w.position.x, y: w.position.y + (w.isSeated ? (w.atDesk ? 25 : 12) : 7))
     }
 }
 
@@ -979,6 +1011,7 @@ struct OfficeView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.1)))
                 .contentShape(Rectangle())
                 .overlay(alignment: .bottom) { OfficePromptBar() }
+                .overlay(alignment: .top) { OfficeDoingBar() }
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     if case .active(let p) = phase { office.hover(onPlan(p, scale)) } else { office.hover(nil) }
                 }
@@ -1115,6 +1148,13 @@ struct OfficeView: View {
                 let door = CGPoint(x: (Double(OfficePlan.center(n)) + o.x) * scale, y: (Double(OfficePlan.floorEnd) + o.y) * scale)
                 let sand = CGRect(x: door.x - 46 * scale, y: door.y, width: 92 * scale, height: 46 * scale)
                 canvas.fill(Path(sand), with: .radialGradient(Gradient(colors: [glow, glow.opacity(0)]), center: door, startRadius: 0, endRadius: 45 * scale))
+            }
+            if night > 0 { // the campfire
+                let c = CGPoint(x: (OfficeActivity.fireplace.x + o.x) * scale, y: (314 + o.y) * scale), t = now.timeIntervalSinceReferenceDate
+                let r = (62 + 3 * sin(t * 7) + 2 * sin(t * 13)) * scale, glow = Color(red: 1, green: 0.6, blue: 0.2).opacity(0.5 * night)
+                var light = canvas
+                light.blendMode = .plusLighter
+                light.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.62, width: r * 2, height: r * 1.24)), with: .radialGradient(Gradient(colors: [glow, glow.opacity(0)]), center: c, startRadius: 0, endRadius: r * 0.8))
             }
             if night > 0 { // the attic lamp
                 let attic = CGRect(x: 305 * scale, y: 21 * scale, width: 14 * scale, height: 14 * scale)

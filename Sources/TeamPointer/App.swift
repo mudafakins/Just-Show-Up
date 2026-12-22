@@ -442,7 +442,7 @@ extension AppDelegate {
             office.roster = { people }
             office.sayHi = {}
             office.savesStyle = false
-            office.play.petStays = CGPoint(x: 480, y: 346)
+            office.play.petStays = CGPoint(x: 460, y: 312)
             office.style = .office
             office.join = { joins.append($0); people[0].room = $0 }
             office.leave = { joins.append(0); people[0].room = 0 }
@@ -531,7 +531,7 @@ extension AppDelegate {
             @MainActor func seen(_ from: OfficeStore, _ me: UUID) -> [OfficePerson] {
                 people.map { p in
                     var p = p
-                    if p.id == me { p.target = from.myTarget; p.lie = from.myLie; p.drink = from.myDrink; p.react = from.myReaction; p.reactN = from.reactionCount }
+                    if p.id == me { p.target = from.myTarget; p.lie = from.myLie; p.drink = from.myDrink; p.react = from.myReaction; p.reactN = from.reactionCount; p.act = from.doing?.act.rawValue; p.item = from.doing?.item; p.itemN = from.doing?.itemN ?? 0 }
                     return p
                 }
             }
@@ -828,6 +828,88 @@ extension AppDelegate {
             await hear(0, 0, 0.3); fun("stopping it", deck.heard == nil)
             OfficeSounds.isOn = false
 
+            // Round three: campfire, fishing, sandcastle, swimming, and their office twins.
+            for i in people.indices.dropFirst(2) { people[i].target = nil; people[i].lie = false }
+            people[0].room = 0; people[1].room = 0; office.prompt = nil; mate.prompt = nil; both(12); joins = []
+            let every = OfficeActivity.allCases.flatMap(\.spots)
+            fun("spots older versions understand", every.allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == 0 })
+            fun("and that can be reached, in both looks", [true, false].allSatisfy { island in every.allSatisfy { to in
+                let way = OfficePlan.path(from: OfficePlan.ballHome(0), to: to, island: island)
+                return way.last.map { hypot($0.x - to.x, $0.y - to.y) < 1 } ?? false } })
+            @MainActor func portrait(_ name: String) {
+                for s in [office, mate] {
+                    s.hourOverride = 21
+                    if let image = s.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("relax-\(name)-\(s.style.rawValue).png")) }
+                    s.hourOverride = nil
+                }
+            }
+            @MainActor func acts(_ s: OfficeStore, _ who: Int) -> OfficeActivity? { s.effects[id(who)]?.act }
+            @MainActor func reach(_ act: OfficeActivity) { office.start(act); mate.start(act); both(9) }
+            // Each of us in our own look: the same thing underneath.
+            office.style = .island; mate.style = .office
+            click(office, 280, 312); click(mate, 280, 312); both(9)
+            fun("both at the fire, or the snack table, on both screens", acts(office, 1) == .fire && acts(office, 2) == .fire && acts(mate, 1) == .fire && acts(mate, 2) == .fire && office.myTarget != mate.myTarget)
+            portrait("fire")
+            fun("the marshmallow is toasting, and my teammate sees it", office.doing?.item == "toast" && mate.effects[id(1)]?.item == "toast")
+            office.toast(); both(6.5); office.eat(); both(0.2)
+            fun("golden when eaten in time", office.doing?.item == "eat1" && mate.effects[id(1)]?.item == "eat1" && office.note?.contains("golden") == true)
+            office.toast(); both(2); office.eat(); let pale = office.doing?.item; both(5); office.toast(); both(11); office.eat()
+            fun("pale too early, burnt too late", pale == "eat0" && office.doing?.item == "eat2")
+            for i in 2 ... 3 { people[i].room = 0; people[i].target = OfficeActivity.fire.spots[i]; people[i].act = "fire" }
+            office.stopDoing(); both(9)
+            fun("I can get up again", office.doing == nil && acts(mate, 1) == nil && mate.walkers[id(1)].map { !$0.isWalking } == true)
+            people[4].room = 0; people[4].target = OfficeActivity.fire.spots[0]; both(9)
+            office.start(.fire); fun("no place left is said kindly", office.doing == nil && office.note?.contains("full") == true)
+            for i in 2 ... 4 { people[i].target = nil; people[i].act = nil }
+
+            reach(.fish)
+            fun("both fishing, on both screens", acts(office, 1) == .fish && acts(office, 2) == .fish && acts(mate, 1) == .fish && office.myTarget != mate.myTarget)
+            for _ in 0 ..< 400 where office.doing?.item != "wait" { both(1.0 / 30) }
+            both(0.7); portrait("fish")
+            for _ in 0 ..< 400 where office.doing?.item != "wait" { both(1.0 / 30) }
+            office.pull(); fun("too early catches nothing", office.doing?.item == "wait" && office.note?.contains("early") == true)
+            var caught = 0, away = 0
+            for turn in 0 ..< 4 {
+                for _ in 0 ..< 400 where office.doing?.item != "bite" { both(1.0 / 30) }
+                if turn == 0 { portrait("bite"); both(2.2); if office.doing?.item == "wait" { away += 1 } } else { office.pull(); if office.doing?.item?.hasPrefix("got") == true { caught += 1 }; both(0.6); if turn == 1 { portrait("catch") } }
+            }
+            fun("a bite missed gets away, one in time is caught", away == 1 && caught == 3)
+
+            reach(.castle)
+            for _ in 0 ..< 3 { office.build(); both(0.8); mate.build(); both(0.8) }
+            let half = office.castle(now.timeIntervalSinceReferenceDate).level
+            portrait("castle")
+            fun("built together, the same on both", half >= 7 && half == mate.castle(now.timeIntervalSinceReferenceDate).level)
+            for _ in 0 ..< 10 { office.build(); both(0.8) }
+            fun("finished", mate.castle(now.timeIntervalSinceReferenceDate).level == OfficeActivity.castleTop)
+            portrait("castle-done")
+            both(OfficeActivity.castleStands - 8)
+            for _ in 0 ..< 600 where office.castle(now.timeIntervalSinceReferenceDate).falling == nil { both(1.0 / 30) }
+            both(0.9); portrait("castle-falls"); both(3)
+            fun("then the wave takes it (or it topples) and it can be built again", office.castle(now.timeIntervalSinceReferenceDate).level == 0 && { office.build(); return mate.castle(now.timeIntervalSinceReferenceDate).level == 1 }())
+            office.receive(OfficeSignal(kind: "set", from: id(5), record: OfficeRecord(key: "castle", n: 900, by: id(5), v: [40, 1], who: nil)))
+            fun("nonsense about the castle ignored", office.castle(now.timeIntervalSinceReferenceDate).level == 1)
+            both(OfficeActivity.castleFades + 2); fun("left alone, it wears away", office.castle(now.timeIntervalSinceReferenceDate).level == 0)
+
+            reach(.swim)
+            fun("in the water on mine, in the ball pit on my teammate's", office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && office.isSwimming(id(2), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == .swim && !mate.isSwimming(id(1), now.timeIntervalSinceReferenceDate))
+            office.splash(); both(0.3); fun("a splash is seen by both", mate.effects[id(1)]?.item == "splash"); portrait("swim")
+            office.click(CGPoint(x: 240, y: 300)); both(6)
+            fun("clicking the sand gets me out", office.doing == nil && !office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == nil)
+            office.start(.swim); both(8); people[0].room = 1; both(9)
+            fun("moving to a room ends it", office.doing == nil && acts(mate, 1) == nil)
+            fun("none of round three joined a call", joins.isEmpty)
+            var shoulders = 0
+            for island in [true, false] {
+                office.style = island ? .island : .office; people[0].room = 0; both(9)
+                for to in [CGPoint(x: 60, y: 336), CGPoint(x: 540, y: 310), CGPoint(x: 280, y: 296), CGPoint(x: 280, y: 352), CGPoint(x: 540, y: 350)] {
+                    office.click(to)
+                    for _ in 0 ..< 240 { both(1.0 / 30); if let p = office.walkers[id(1)]?.position, !OfficePlan.isFree(p, island) { shoulders += 1 } }
+                }
+            }
+            fun("I walk round the furniture, not through it (\(shoulders) frames of 2400 touching the margin)", shoulders <= 3)
+            office.style = .office; mate.doing = nil
+
             // One picture with everything going on, in both looks.
             people[0].room = 1; people[1].room = 1; both(9)
             people[2].room = 1; people[2].drink = "water"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
@@ -943,6 +1025,18 @@ extension AppDelegate {
                     office.receive(OfficeSignal(kind: "rps", from: near.id, to: id(1), game: UUID().uuidString, stage: "ask"))
                 }
                 if tick % 12 == 6 { people[7].lie.toggle() }
+                // Some of them take it easy.
+                func busy(_ i: Int, _ act: OfficeActivity, _ spot: Int, _ items: [String]) {
+                    people[i].act = act.rawValue; people[i].target = act.spots[spot]; people[i].item = items[tick % items.count]; people[i].itemN = tick
+                }
+                people[7].lie = false
+                busy(7, .fire, 3, ["toast"]); people[7].itemN = tick / 4; if tick % 4 == 3 { people[7].item = "eat1" }
+                busy(8, .fish, 1, ["wait", "wait", "bite", "got\(tick % 8)"]); if tick % 4 == 1 { people[8].itemN = tick - 1 }
+                busy(6, .swim, 2, ["splash", "x", "x"])
+                if tick % 6 == 0, office.castle(Date().timeIntervalSinceReferenceDate).level < 9 {
+                    let r = office.play.records["castle"], t = Date().timeIntervalSinceReferenceDate
+                    if t - (r?.v[1] ?? 0) > 8 { office.receive(OfficeSignal(kind: "set", from: id(8), record: OfficeRecord(key: "castle", n: (r?.n ?? 0) + 1, by: id(8), v: [Double(office.castle(t).level + 1), t], who: nil))) }
+                }
             }
         }
     }

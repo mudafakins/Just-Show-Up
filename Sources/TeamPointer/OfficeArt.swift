@@ -72,6 +72,13 @@ final class Pixmap {
         }
     }
 
+    /// Only the top rows.
+    func blit(_ s: Pixmap, _ x: Int, _ y: Int, rows: Int) {
+        let top = Pixmap(s.width, min(rows, s.height))
+        top.px.update(from: s.px, count: top.width * top.height)
+        blit(top, x, y)
+    }
+
     func copy(from s: Pixmap) { px.update(from: s.px, count: width * height) }
 
     /// Puts a dark line round everything drawn so far.
@@ -197,8 +204,10 @@ enum OfficePlan {
 
     static func isOpen(_ p: CGPoint) -> Bool { index(p).map { open[$0] } ?? false }
 
-    static func nearestOpen(_ p: CGPoint, within limit: Double = .infinity) -> CGPoint? {
-        if isOpen(p) { return p }
+    /// With `island`, also clear of the furniture in the open (in the office or on the island).
+    static func nearestOpen(_ p: CGPoint, within limit: Double = .infinity, island: Bool? = nil) -> CGPoint? {
+        if island.map({ isFree(p, $0) }) ?? isOpen(p) { return p }
+        let open = island.map(free) ?? open
         var best: CGPoint?, distance = limit
         for i in open.indices where open[i] {
             let q = middle(i), d = hypot(q.x - p.x, q.y - p.y)
@@ -207,18 +216,20 @@ enum OfficePlan {
         return best
     }
 
-    static func clearLine(_ a: CGPoint, _ b: CGPoint) -> Bool {
+    static func clearLine(_ a: CGPoint, _ b: CGPoint, island: Bool? = nil) -> Bool {
         let steps = max(1, Int(hypot(b.x - a.x, b.y - a.y) / 2))
         return (0 ... steps).allSatisfy { i in
             let t = CGFloat(i) / CGFloat(steps)
-            return isOpen(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+            let p = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+            return island.map { isFree(p, $0) } ?? isOpen(p)
         }
     }
 
     /// Corners to walk through from `a` to `b`, ending exactly at `b` (which may be a chair).
-    static func path(from a: CGPoint, to b: CGPoint) -> [CGPoint] {
-        if clearLine(a, b) { return [b] }
-        guard let start = nearestOpen(a), let end = nearestOpen(b), let s = index(start), let e = index(end) else { return [b] }
+    static func path(from a: CGPoint, to b: CGPoint, island: Bool? = nil) -> [CGPoint] {
+        if clearLine(a, b, island: island) { return [b] }
+        let open = island.map(free) ?? open
+        guard let start = nearestOpen(a, island: island), let end = nearestOpen(b, island: island), let s = index(start), let e = index(end) else { return [b] }
         // Breadth first from the goal, so walking downhill from the start gives the way.
         var cost = [Int](repeating: -1, count: open.count), queue = [e], head = 0
         cost[e] = 0
@@ -246,7 +257,7 @@ enum OfficePlan {
         var way = [start], at = 0
         while at < raw.count - 1 {
             var far = raw.count - 1
-            while far > at + 1, !clearLine(raw[at], raw[far]) { far -= 1 }
+            while far > at + 1, !clearLine(raw[at], raw[far], island: island) { far -= 1 }
             way.append(raw[far])
             at = far
         }
@@ -499,7 +510,7 @@ enum OfficeScenery {
             m.rect(x - 16, 246, 32, 18, Pixmap.mix(t.floor, 0, 0.25))
             m.soft(x - 13, 266, 26, 9, Pixmap.mix(t.rug, 0, 0.35)); m.soft(x - 12, 267, 24, 7, t.rug)
         }
-        m.text("LOUNGE", 269, 346, 0xc79a72)
+        m.text("LOUNGE", 332, 346, 0xc79a72)
         m.rect(0, 0, 2, m.height, ink); m.rect(m.width - 2, 0, 2, m.height, ink); m.rect(0, m.height - 3, m.width, 3, ink)
     }
 
@@ -510,7 +521,7 @@ enum OfficeScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop, music(Int), arcade }
+        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop, music(Int), arcade, relax(OfficeActivity) }
     }
 
     static let props: [Prop] = {
@@ -536,6 +547,12 @@ enum OfficeScenery {
             }
         }
         for (i, s) in OfficePlan.sofas.enumerated() { all.append(Prop(picture: sofa, x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i))) }
+        all.append(Prop(picture: OfficeRelaxArt.table, x: 263, top: 298, y: 327, use: .relax(.fire)))
+        for s in OfficeActivity.fire.spots { all.append(Prop(picture: OfficeRelaxArt.stool, x: Int(s.x) - 9, top: Int(s.y) - 1, y: Int(s.y))) }
+        all.append(Prop(picture: OfficeRelaxArt.tank, x: 413, top: 311, y: 347, use: .relax(.fish)))
+        all.append(Prop(picture: OfficeRelaxArt.pitBack, x: 144, top: 331, y: 340, use: .relax(.swim)))
+        all.append(Prop(picture: OfficeRelaxArt.pitFront, x: 144, top: 340, y: 356, use: .relax(.swim)))
+        all.append(Prop(picture: Pixmap(1, 1), x: 500, top: 340, y: 343, use: .relax(.castle)))
         all.append(Prop(picture: OfficePlayArt.jukebox, x: 421, top: 255, y: 291, use: .music(0)))
         all.append(Prop(picture: OfficePlayArt.hoop, x: 111, top: 232, y: 297, use: .hoop))
         all.append(Prop(picture: coffeeBar, x: 4, top: 262, y: 297, use: .drink(0)))
