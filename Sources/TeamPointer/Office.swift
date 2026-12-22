@@ -94,7 +94,7 @@ final class OfficeStore: ObservableObject {
     @Published private(set) var hoveredThing: OfficeThing?
 
     // Fun: see OfficeFun.swift
-    private(set) var balls = (0 ... 3).map { OfficeBall(zone: $0) }
+    var balls = (0 ... 3).map { OfficeBall(zone: $0) }
     /// I'm holding the ball where I am.
     @Published private(set) var isHoldingBall = false
     private(set) var myLie = false
@@ -1049,6 +1049,15 @@ struct OfficeView: View {
         Color(red: Double((c >> 16) & 255) / 255, green: Double((c >> 8) & 255) / 255, blue: Double(c & 255) / 255)
     }
 
+    /// A glow `r` wide each way, `flat` times as high, fading out to nothing at its edge.
+    private static func spot(_ canvas: GraphicsContext, at c: CGPoint, _ r: Double, flat: Double, _ colour: Color) {
+        var g = canvas
+        g.translateBy(x: c.x, y: c.y)
+        g.scaleBy(x: 1, y: flat)
+        g.fill(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
+               with: .radialGradient(Gradient(colors: [colour, colour.opacity(0)]), center: .zero, startRadius: 0, endRadius: r))
+    }
+
     private func draw(_ canvas: GraphicsContext, _ size: CGSize, _ scale: Double, _ now: Date) {
         guard let picture = office.picture(now: now) else { return }
         canvas.withCGContext { cg in
@@ -1095,7 +1104,7 @@ struct OfficeView: View {
             let r = (62 + 3 * sin(t * 7) + 2 * sin(t * 13)) * scale, glow = Color(red: 1, green: 0.6, blue: 0.2).opacity(0.5 * night)
             var light = canvas
             light.blendMode = .plusLighter
-            light.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.62, width: r * 2, height: r * 1.24)), with: .radialGradient(Gradient(colors: [glow, glow.opacity(0)]), center: c, startRadius: 0, endRadius: r * 0.8))
+            Self.spot(light, at: c, r, flat: 0.62, glow)
         }
         if night > 0 { // the attic lamp
             let attic = CGRect(x: 305 * scale, y: 21 * scale, width: 14 * scale, height: 14 * scale)
@@ -1115,8 +1124,7 @@ struct OfficeView: View {
             for i in 0 ..< 7 {
                 let k = Double(i), c = CGPoint(x: area.midX + area.width * 0.44 * sin(t * (0.34 + k * 0.05) + k * 2.1), y: area.minY + area.height * (0.58 + 0.36 * sin(t * (0.27 + k * 0.04) + k * 1.3)))
                 let r = (20 + k * 2) * scale, colour = Self.colour([0xff3d9a, 0x3dd6ff, 0xffd23d, 0x7a5cff, 0x3dff9a, 0xff6a3d, 0xd63dff][i])
-                spots.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.7, width: r * 2, height: r * 1.4)),
-                           with: .radialGradient(Gradient(colors: [colour.opacity(0.5 * strength), colour.opacity(0)]), center: c, startRadius: 0, endRadius: r))
+                Self.spot(spots, at: c, r, flat: 0.7, colour.opacity(0.5 * strength))
             }
         }
         let me = office.myID()

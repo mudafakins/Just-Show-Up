@@ -173,6 +173,15 @@ extension OfficeStore {
     }
 
     /// What I know of the boards, for "hi".
+    /// Another team has its own balls, scores and drawings.
+    func forgetShared() {
+        screen = nil
+        balls = (0 ... 3).map { OfficeBall(zone: $0) }
+        play.records = [:]
+        play.boards = [OfficeBoard](repeating: OfficeBoard(), count: 4)
+        play.pen = nil
+    }
+
     var boardsKnown: [Int] { (1 ... 3).flatMap { [play.boards[$0].wipes, play.boards[$0].seen] } }
 
     /// What someone who said "hi" is missing, in pieces that aren't too big.

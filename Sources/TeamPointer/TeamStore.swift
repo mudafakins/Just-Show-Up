@@ -129,6 +129,8 @@ final class TeamStore: ObservableObject {
     private var officeInfo: [UUID: OfficeSignal] = [:]
     /// Someone has their office open until then; otherwise I keep quiet.
     private var officeWatchedUntil = Date.distantPast
+    /// The team whose balls, scores and drawings the office holds.
+    private var officeTeam: UUID?
     private var officeTask: Task<Void, Never>?
     private var officeTimer: Timer?
     private var officeSent: OfficeSignal?
@@ -404,6 +406,8 @@ final class TeamStore: ObservableObject {
             }
             let teams: [TeamRow] = try await client.from("teams").select("code").execute().value
 
+            if let old = officeTeam, old != team { games.office.forgetShared() }
+            officeTeam = team
             teamID = team
             teamCode = teams.first?.code
             me = Teammate(mine, isOnline: true)
