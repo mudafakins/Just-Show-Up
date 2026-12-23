@@ -28,46 +28,18 @@ struct OfficeRecord: Codable, Equatable {
         case "music0", "music1", "music2", "music3": return v.count == 2 && v[0] <= Double(OfficeTune.all.count) && v[0] == v[0].rounded()
         case "castle": return v.count == 2 && v[0] <= Double(OfficeActivity.castleTop) && v[0] == v[0].rounded()
         case "arcade": return v == [Double(n)] && n < 1_000_000 && who != nil
-        case "pet": return v.count == 4 && OfficePlan.isOpen(CGPoint(x: v[1], y: v[2]))
-        default: return false
+        default: return PetKind(rawValue: key).map { v.count == 4 && v[3] <= 2 && $0.allows(CGPoint(x: v[1], y: v[2])) } ?? false
         }
     }
 }
 
 /// What the small bar over the office is asking me.
 enum OfficePrompt: Equatable {
-    case pet, music
+    case pet(PetKind), music
 }
 
 /// What's open over the office.
 enum OfficeScreen: Equatable { case board(Int), arcade, game(OfficeGame, Int) }
-
-/// The island's dog. It walks to its goal on every screen by itself.
-struct OfficePet {
-    var position = CGPoint.zero, goal = CGPoint(x: -1, y: -1)
-    var path: [CGPoint] = []
-    var facesLeft = false, isWalking = false
-    var walked = 0.0
-    /// 1 petted, 2 fed; and when that began here.
-    var act = 0, actSince = -100.0
-    /// Since when it has been sitting still.
-    var restSince = 0.0
-
-    static let slotSeconds = 24.0
-    /// Where it likes to go.
-    static let haunts: [CGPoint] = (1 ... 3).flatMap { r -> [CGPoint] in
-        let x = Double(OfficePlan.left(r))
-        return [CGPoint(x: x + 90, y: 226), CGPoint(x: x + 90, y: 140), CGPoint(x: x + 30, y: 150)]
-    } + [CGPoint(x: 280, y: 296), CGPoint(x: 60, y: 336), CGPoint(x: 236, y: 306), CGPoint(x: 330, y: 316), CGPoint(x: 390, y: 346), CGPoint(x: 460, y: 312)]
-
-    private static func roll(_ slot: Int) -> UInt32 {
-        var h = UInt32(truncatingIfNeeded: slot) &* 2_654_435_761
-        h ^= h >> 15; h = h &* 2_246_822_519; h ^= h >> 13
-        return h
-    }
-    static func haunt(_ slot: Int) -> CGPoint { haunts[Int(roll(slot) % UInt32(haunts.count))] }
-    static func naps(_ slot: Int) -> Bool { roll(slot) / 64 % 5 < 2 }
-}
 
 extension OfficeBall {
     /// The floor under a room's hoop, which hangs on the wall over the music player.
@@ -102,9 +74,9 @@ extension OfficeBall {
 /// Everything here that only this screen keeps.
 struct OfficePlayState {
     var records: [String: OfficeRecord] = [:]
-    var pet = OfficePet()
-    /// Pet or feed it once I'm there.
-    var petPlan: Int?
+    var pets: [PetKind: OfficePet] = [:]
+    /// Pet (1) or feed (2) it once I'm there.
+    var petPlan: (kind: PetKind, act: Int)?
     /// Which music player the bar is about.
     var musicZone = 0
     var noteUntil = 0.0
@@ -117,8 +89,9 @@ struct OfficePlayState {
     // The arcade
     var run = RooftopRun(seed: .random(in: 1 ... .max))
     var runStep = 0.0, runEnded = 0.0, beatBest = false, arcadeHeld = false
-    /// The self-test keeps the pet out of its way.
+    /// The self-test keeps the dog, or the others, out of its way.
     var petStays: CGPoint?
+    var onlyDog = false
     /// The dice, so the self-test can load them.
     var random: () -> Double = { .random(in: 0 ..< 1) }
 }
@@ -161,7 +134,7 @@ extension OfficeStore {
 
     private func keep(_ r: OfficeRecord, still: Bool) {
         play.records[r.key] = r
-        if r.key == "pet", !still, r.v[3] > 0 { play.pet.act = Int(r.v[3]); play.pet.actSince = clock.timeIntervalSinceReferenceDate }
+        if let kind = PetKind(rawValue: r.key), !still, r.v[3] > 0 { play.pets[kind, default: OfficePet()].act = Int(r.v[3]); play.pets[kind]?.actSince = clock.timeIntervalSinceReferenceDate }
     }
 
     func say(_ text: String, _ seconds: Double = 4) {
@@ -242,90 +215,10 @@ extension OfficeStore {
         return age > 0 && age < 2 ? age : nil
     }
 
-    // MARK: The pet
-
-    var petName: String { "dog" }
-    var petZone: Int { OfficePlan.clickedRoom(play.pet.position) }
-    var petFollows: UUID? { play.records["pet"]?.who.flatMap { walkers[$0] == nil ? nil : $0 } }
-
-    private func slot(_ t: Double) -> Int { Int(t / OfficePet.slotSeconds) }
-
-    /// Tells it to wait where it is for a while, following whoever it followed.
-    private func holdPet(act: Int, who: UUID?) {
-        let p = OfficePlan.nearestOpen(play.pet.position) ?? OfficePet.haunts[0]
-        change("pet", [Double(slot(lastStep.timeIntervalSinceReferenceDate) + 1), p.x.rounded(), p.y.rounded(), Double(act)], who: who)
-    }
-
-    func meetPet() {
-        guard let me = myID(), let w = walkers[me] else { return }
-        holdPet(act: 0, who: petFollows)
-        prompt = .pet
-        play.petPlan = nil
-        let p = play.pet.position
-        guard hypot(p.x - w.position.x, p.y - w.position.y) > 26 else { return }
-        let side = w.position.x < p.x ? -17.0 : 17
-        if let spot = OfficePlan.nearestOpen(CGPoint(x: p.x + side, y: p.y)), OfficePlan.room(at: spot) == w.person.room { walkMe(to: spot) }
-    }
-
-    /// 1 to pet it, 2 to feed it: as soon as I'm there.
-    func carePet(_ act: Int) {
-        play.petPlan = act
-        prompt = nil
-    }
-
-    func callPet() {
-        guard let me = myID() else { return }
-        prompt = nil
-        holdPet(act: 0, who: petFollows == me ? nil : me)
-        say(petFollows == me ? "The \(petName) follows you now" : "The \(petName) goes its own way")
-        OfficeSounds.yip()
-    }
-
-    private func movePet(_ t: Double, _ dt: Double, fresh: Bool) {
-        var p = play.pet
-        var speed = 46.0
-        var goal: CGPoint
-        if let who = petFollows, let w = walkers[who] {
-            let dx = w.facing == .right ? -17.0 : 17
-            goal = OfficePlan.nearestOpen(CGPoint(x: w.position.x + dx, y: w.position.y + 1)) ?? p.goal
-            if hypot(goal.x - p.goal.x, goal.y - p.goal.y) < 14 { goal = p.goal }
-            speed = hypot(goal.x - p.position.x, goal.y - p.position.y) > 40 ? 118 : 80
-        } else if let spot = play.petStays {
-            goal = spot
-        } else if let r = play.records["pet"], slot(t) <= Int(r.v[0]), slot(t) >= Int(r.v[0]) - 2 {
-            goal = CGPoint(x: r.v[1], y: r.v[2])
-        } else {
-            goal = OfficePet.haunt(slot(t))
-        }
-        if fresh || p.goal.x < 0 { p.position = goal; p.path = []; p.restSince = t - 10 }
-        else if goal != p.goal { p.path = p.position == goal ? [] : OfficePlan.path(from: p.position, to: goal, clear: true) }
-        p.goal = goal
-        p.isWalking = !p.path.isEmpty
-        var left = speed * dt
-        while left > 0, let next = p.path.first {
-            let dx = next.x - p.position.x, dy = next.y - p.position.y, d = hypot(dx, dy)
-            if abs(dx) > 0.3 { p.facesLeft = dx < 0 }
-            if d <= left { p.position = next; p.path.removeFirst() }
-            else { p.position = CGPoint(x: p.position.x + dx / d * left, y: p.position.y + dy / d * left) }
-            p.walked += min(d, left)
-            left -= d
-            p.restSince = t
-        }
-        play.pet = p
-    }
-
-    func petPose(_ t: Double) -> OfficePlayArt.PetPose {
-        let p = play.pet
-        if p.isWalking { return .walk(Int(p.walked / 5) % 2) }
-        if p.act == 2, t - p.actSince < 5 { return .eat(Int(t * 5) % 2) }
-        let left = petFollows == nil && slot(t) > Int(play.records["pet"]?.v[0] ?? 0)
-        return left && OfficePet.naps(slot(t)) && t - p.restSince > 1.5 && t - p.actSince > 5 ? .sleep : .sit(Int(t * 2) % 2)
-    }
-
     // MARK: Each step
 
     func playOn(_ t: Double, _ dt: Double, fresh: Bool) {
-        movePet(t, dt, fresh: fresh)
+        movePets(t, dt, fresh: fresh)
         playMusic(t, dt)
         for room in 1 ... 3 {
             let on = isOn(.party, room) && walkers.values.contains { $0.person.room == room }
@@ -335,7 +228,7 @@ extension OfficeStore {
         guard let me = myID(), let w = walkers[me] else { return }
         // Whoever or whatever the bar is about has gone elsewhere.
         switch prompt {
-        case .pet where petZone != w.person.room: prompt = nil
+        case .pet(let kind) where petZone(kind) != w.person.room: prompt = nil
         case .music where play.musicZone != w.person.room: prompt = nil
         default: break
         }
@@ -345,17 +238,7 @@ extension OfficeStore {
         case .game(_, let room) where room != w.person.room: screen = nil
         default: break
         }
-        if let act = play.petPlan {
-            let p = play.pet
-            if petZone != w.person.room { play.petPlan = nil }
-            else if w.path.isEmpty {
-                play.petPlan = nil
-                if hypot(p.position.x - w.position.x, p.position.y - w.position.y) < 46 {
-                    holdPet(act: act, who: petFollows)
-                    if act == 1 { OfficeSounds.yip() } else { OfficeSounds.munch() }
-                } else { say("The \(petName) wandered off") }
-            }
-        }
+        carryOutPetPlan(w)
     }
 
     // MARK: What the pointer is on
@@ -364,8 +247,7 @@ extension OfficeStore {
     static let musicSpots = [CGPoint(x: 434, y: 290)] + (1 ... 3).map { CGPoint(x: OfficePlan.left($0) + 90, y: 84) }
 
     func playThing(at p: CGPoint) -> OfficeThing? {
-        let pet = play.pet.position
-        if abs(p.x - pet.x) < 10, p.y > pet.y - 17, p.y < pet.y + 3 { return .pet }
+        if let kind = petAt(p) { return .pet(kind) }
         for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
@@ -386,7 +268,7 @@ extension OfficeStore {
 
     func playHint(_ thing: OfficeThing) -> String? {
         switch thing {
-        case .pet: "Click to meet the \(petName)"
+        case .pet(let kind): "Click to meet the \(kind.name)"
         case .hoop(let r): (isHoldingBall ? "Click to shoot" : "Click to fetch the ball, then shoot") + " · \(Rooms.name(r)) today: \(hoopScore(r))"
         case .lamp(let r): "Click to turn the lights \(isOn(.lamp, r) ? "off" : "on") for everyone here"
         case .party(let r): isOn(.party, r) ? "Click to stop the party lights" : "Click for party lights"
@@ -410,10 +292,11 @@ struct OfficePromptBar: View {
         if let prompt = office.prompt {
             HStack(spacing: 8) {
                 switch prompt {
-                case .pet:
-                    choice("❤️", "Pet") { office.carePet(1) }
-                    choice("🦴", "Feed") { office.carePet(2) }
-                    choice("🐾", office.petFollows != nil && office.petFollows == office.myID() ? "Stop following" : "Follow me") { office.callPet() }
+                case .pet(let kind):
+                    choice("❤️", "Pet") { office.carePet(kind, 1) }
+                    choice(kind.food, "Feed") { office.carePet(kind, 2) }
+                    let mine = office.petFollows(kind) != nil && office.petFollows(kind) == office.myID()
+                    choice("🐾", mine ? kind.uncall : kind.call) { office.callPet(kind) }
                 case .music:
                     let on = office.tune(in: office.play.musicZone).tune
                     ForEach(OfficeTune.all.indices, id: \.self) { i in
@@ -556,60 +439,6 @@ enum OfficePlayArt {
     static func score(_ m: Pixmap, _ x: Int, _ top: Int, _ points: Int) {
         let s = "\(min(9999, points))"
         m.text(s, x + 14 - (s.count * 4 - 1) / 2, top + 4, 0xffd84d)
-    }
-
-    // MARK: Pet
-
-    enum PetPose: Hashable { case walk(Int), eat(Int), sit(Int), sleep }
-    private struct PetKey: Hashable { let pose: PetPose, left: Bool }
-    private static var petCache: [PetKey: Pixmap] = [:]
-
-    /// 22 × 18; feet on the bottom line but one.
-    static func pet(_ pose: PetPose, left: Bool) -> Pixmap {
-        let key = PetKey(pose: pose, left: left)
-        if let hit = petCache[key] { return hit }
-        let coat = 0xfff4e4, mark = 0xa8683c, light = 0xffffff, dark = 0x2a1a24
-        let right = made(22, 18) { m in
-            /// The head, its top left at (x, y).
-            func head(_ x: Int, _ y: Int, front: Bool, shut: Bool) {
-                m.soft(x, y, 9, 8, coat); m.rect(x + (front ? 5 : 2), y, 4, 4, mark)
-                if front { m.rect(x - 1, y + 1, 2, 5, mark); m.rect(x + 8, y + 1, 2, 5, mark) } else { m.rect(x, y + 1, 3, 6, mark); m.rect(x + 8, y + 4, 3, 3, light) }
-                let eyes = front ? [x + 2, x + 6] : [x + 6]
-                for e in eyes { m.rect(e, shut ? y + 5 : y + 3, 1, shut ? 1 : 2, dark) }
-                if front { m.rect(x + 3, y + 5, 3, 2, light); m.rect(x + 4, y + 5, 1, 1, dark) }
-                else { m.rect(x + 10, y + 4, 1, 1, dark) }
-            }
-            switch pose {
-            case .walk(let f), .eat(let f):
-                let eating: Bool = { if case .eat = pose { true } else { false } }()
-                m.soft(4, 9, 11, 5, coat); m.rect(6, 9, 2, 2, mark); m.rect(10, 9, 2, 3, mark); m.rect(6, 13, 7, 1, light)
-                let step = eating ? 0 : f
-                for (x, d) in [(4, step), (7, 1 - step), (10, step), (13, 1 - step)] { m.rect(x + (eating ? 0 : d), 14, 2, 2 - (eating ? 0 : d), coat) }
-                m.rect(2 + f % 2, 6, 2, 4, mark)
-                head(eating ? 10 : 10, eating ? 7 + f : 3, front: false, shut: eating)
-            case .sit(let f):
-                m.soft(6, 9, 9, 7, coat); m.rect(8, 11, 5, 4, light); m.rect(7, 15, 2, 1, light); m.rect(12, 15, 2, 1, light)
-                m.rect(15, 14 - f, 3, 2, mark); m.rect(17, 12 - f, 1, 2, mark)
-                head(6, 2, front: true, shut: false)
-            case .sleep:
-                m.ellipse(10, 12, 8, 4, coat); m.rect(5, 9, 2, 3, mark); m.rect(9, 8, 2, 3, mark); m.rect(3, 14, 10, 2, mark)
-                head(11, 8, front: false, shut: true)
-            }
-        }
-        var out = right
-        if left { out = Pixmap(22, 18); out.blit(right, 0, 0, flipped: true) }
-        petCache[key] = out
-        return out
-    }
-
-    /// Where its head starts in that picture.
-    static func petHead(_ pose: PetPose) -> (x: Int, y: Int) {
-        switch pose {
-        case .walk: (10, 3)
-        case .eat(let f): (10, 7 + f)
-        case .sit: (6, 2)
-        case .sleep: (11, 8)
-        }
     }
 
     static func bowl(_ m: Pixmap, _ x: Int, _ y: Int) {

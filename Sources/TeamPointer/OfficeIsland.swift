@@ -43,6 +43,7 @@ enum IslandScenery {
     ]
 
     /// Where the sand ends at the bottom, for a column of the picture.
+    static func shoreLine(_ x: Int) -> Int { shore(min(width - 1, max(0, x))) }
     private static func shore(_ x: Int) -> Int {
         let d = abs(Double(x) - 312) / 312
         return 408 - Int(50 * pow(d, 14))
@@ -404,7 +405,8 @@ enum IslandScenery {
     }
 
     /// Water drawing up the sand and back, with a jetty and a boat.
-    static func sea(_ m: Pixmap, _ sky: IslandSky, _ t: Double) {
+    /// `swimmers` are drawn in the water, under the jetty and the boat.
+    static func sea(_ m: Pixmap, _ sky: IslandSky, _ t: Double, swimmers: () -> Void = {}) {
         for x in stride(from: 0, to: width, by: 2) {
             let d = Double(x), line = shore(x) - 3 + Int(3.5 * sin(t * 0.9 + d * 0.012) + 1.5 * sin(t * 1.7 + d * 0.05))
             m.rect(x, line - 3, 2, 3, 0xc4a068, 0.6)
@@ -416,6 +418,7 @@ enum IslandScenery {
             let y = 92 + i * 17, s = Int(3 * sin(t + Double(i)))
             m.rect(5 + s + i % 3 * 4, y, 9, 1, 0xffffff, 0.45); m.rect(604 + s - i % 3 * 3, y + 6, 9, 1, 0xffffff, 0.45)
         }
+        swimmers()
         // Jetty
         for k in 0 ..< 7 { m.rect(452, 398 + k * 5, 26, 5, ink); m.rect(453, 398 + k * 5, 24, 4, k % 2 == 0 ? woodLight : 0xb98050) }
         // Boat, tugging at its rope

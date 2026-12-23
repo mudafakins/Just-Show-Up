@@ -393,7 +393,7 @@ final class OfficeStore: ObservableObject {
         case .coffee(let room), .hoop(let room), .game(_, let room): return room
         case .bed: return 3
         case .lamp(let room), .party(let room), .fan(let room): return room
-        case .pet: return petZone
+        case .pet(let kind): return petZone(kind)
         case .board(let room), .music(let room): return room
         case .arcade: return 3
         }
@@ -455,7 +455,7 @@ final class OfficeStore: ObservableObject {
         case .party(let room): toggle(.party, room)
         case .fan(let room): toggle(.fan, room)
         case .hoop(let room): if isHoldingBall { shoot(from: w.position, room) } else { chase(room) }
-        case .pet: meetPet()
+        case .pet(let kind): meetPet(kind)
         case .relax(let act): start(act)
         case .board(let room): screen = .board(room)
         case .music(let zone): play.musicZone = zone; prompt = .music
@@ -654,7 +654,7 @@ final class OfficeStore: ObservableObject {
         // Clouds pass behind the house: the roof goes over them, and they stay above the walls.
         IslandScenery.clouds(m, sky, t)
         m.blit(island!.roof, 0, 0)
-        IslandScenery.sea(m, sky, t)
+        IslandScenery.sea(m, sky, t) { drawRay(m, t) }
         m.originX = IslandScenery.left; m.originY = IslandScenery.top
         IslandScenery.beachAnimals(m, t)
         for room in 1 ... 3 {
@@ -670,7 +670,9 @@ final class OfficeStore: ObservableObject {
             (w.position.y + (lies(w).lying ? 13 : 0), { self.draw(w, m, t) })
         }
         for (ball, at) in zip(balls, places) where !at.moving && holder(of: ball) == nil { crowd.append((at.ground.y, { self.draw(ball, at, m, t) })) }
-        crowd.append((play.pet.position.y, { self.drawPet(m, t) }))
+        // A parrot in the air is over everything.
+        let flying = petsAbout.contains(.parrot) && pet(.parrot).isWalking
+        for kind in petsAbout where kind != .ray && !(kind == .parrot && flying) { crowd.append((pet(kind).position.y, { self.drawPet(kind, m, t) })) }
         crowd.sort { $0.y < $1.y }
         let lit = hoveredThing.flatMap { zone(of: $0) == myRoom ? $0 : nil }
         var next = 0
@@ -704,6 +706,7 @@ final class OfficeStore: ObservableObject {
             }
         }
         while next < crowd.count { crowd[next].draw(); next += 1 }
+        if flying { drawPet(.parrot, m, t) }
 
         // A lit laptop in front of anyone sharing their screen, then the icons on top.
         for w in people where w.person.sharing && w.isSeated && w.atDesk {
@@ -729,20 +732,6 @@ final class OfficeStore: ObservableObject {
         }
         for room in 1 ... 3 { if let age = cheer(room, t) { OfficeFunArt.over(m, .party, Int(OfficeBall.hoop(room).x), 40, age) } }
         return m.image()
-    }
-
-    private func drawPet(_ m: Pixmap, _ t: Double) {
-        let p = play.pet, x = Int(p.position.x.rounded()), y = Int(p.position.y.rounded()), pose = petPose(t)
-        m.ellipse(x, y, 8, 2, 0x0a0820, 0.3)
-        let picture = OfficePlayArt.pet(pose, left: p.facesLeft)
-        if hoveredThing == .pet, petZone == myRoom { m.blit(OfficeFunArt.glow(picture), x - 12, y - 18) } else { m.blit(picture, x - 11, y - 17) }
-        OfficeChristmas.petHat(m, x - 11, y - 17, head: OfficePlayArt.petHead(pose), left: p.facesLeft)
-        if case .eat = pose { OfficePlayArt.bowl(m, x + (p.facesLeft ? -10 : 10), y + 1) }
-        if p.act == 1, t - p.actSince < OfficeReaction.seconds { OfficeFunArt.over(m, .heart, x, y - 17, t - p.actSince) }
-        if pose == .sleep {
-            let phase = (t * 0.7).truncatingRemainder(dividingBy: 1)
-            m.text("z", x + (p.facesLeft ? -12 : 9), y - 15 - Int(phase * 5), 0xffffff)
-        }
     }
 
     private func draw(_ ball: OfficeBall, _ at: (ground: CGPoint, height: Double, moving: Bool), _ m: Pixmap, _ t: Double) {

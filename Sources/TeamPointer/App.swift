@@ -442,7 +442,7 @@ extension AppDelegate {
             office.roster = { people }
             office.sayHi = {}
             office.savesChoices = false
-            office.play.petStays = CGPoint(x: 460, y: 312)
+            office.play.petStays = CGPoint(x: 460, y: 312); office.play.onlyDog = true
             office.join = { joins.append($0); people[0].room = $0 }
             office.leave = { joins.append(0); people[0].room = 0 }
 
@@ -524,7 +524,7 @@ extension AppDelegate {
             func fun(_ what: String, _ ok: Bool) { check("fun: " + what, ok) }
             let mate = OfficeStore()
             mate.savesChoices = false
-            mate.play.petStays = office.play.petStays
+            mate.play.petStays = office.play.petStays; mate.play.onlyDog = true
             mate.myID = { id(2) }
             var mine = 0, theirs = 0
             @MainActor func seen(_ from: OfficeStore, _ me: UUID) -> [OfficePerson] {
@@ -614,7 +614,7 @@ extension AppDelegate {
             // Round one: lights, hoop, pet.
             office.stop()
             @MainActor func click(_ s: OfficeStore, _ x: Double, _ y: Double) { s.click(CGPoint(x: x, y: y)) }
-            fun("the pet's places are open floor", OfficePet.haunts.allSatisfy { OfficePlan.isOpen($0) })
+            for kind in [PetKind.dog, .cat, .penguin] { fun("the \(kind.name)'s places are open floor", kind.haunts.allSatisfy { OfficePlan.isFree($0.point) }) }
             people[0].room = 1; people[1].room = 1; both(10)
             click(office, l2 + 6, 50); both(0.2)
             fun("a lamp in a room I'm not in does nothing", office.isOn(.lamp, 2) && joins.isEmpty)
@@ -664,22 +664,67 @@ extension AppDelegate {
             // The pet
             for s in [office, mate] { s.play.petStays = CGPoint(x: 236, y: 306) }
             both(9)
-            fun("the pet is in the same place on both", office.play.pet.position == mate.play.pet.position && office.petZone == 0)
+            fun("the pet is in the same place on both", office.pet(.dog).position == mate.pet(.dog).position && office.petZone(.dog) == 0)
             click(office, 236, 299); both(5)
-            fun("clicking it asks what to do", office.prompt == .pet)
-            office.carePet(1); both(0.5)
-            fun("petting shows for both", office.play.pet.act == 1 && mate.play.pet.act == 1)
-            office.carePet(2); both(1)
-            fun("feeding shows for both", { if case .eat = mate.petPose(now.timeIntervalSinceReferenceDate) { true } else { false } }())
+            fun("clicking it asks what to do", office.prompt == .pet(.dog))
+            office.carePet(.dog, 1); both(0.5)
+            fun("petting shows for both", office.pet(.dog).act == 1 && mate.pet(.dog).act == 1)
+            office.carePet(.dog, 2); both(1)
+            fun("feeding shows for both", { if case .eat = mate.petPose(.dog, now.timeIntervalSinceReferenceDate) { true } else { false } }())
             do {
                 if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pet.png")) }
             }
-            click(office, office.play.pet.position.x, office.play.pet.position.y - 7); office.callPet()
+            click(office, office.pet(.dog).position.x, office.pet(.dog).position.y - 7); office.callPet(.dog)
             people[0].room = 1; both(14)
-            fun("it follows me into a room, on both screens", office.petZone == 1 && mate.petZone == 1 && mate.petFollows == id(1))
-            office.callPet(); for s in [office, mate] { s.play.petStays = nil }; both(60)
-            fun("then wanders by itself, the same on both", office.petFollows == nil && office.play.pet.goal == mate.play.pet.goal && hypot(office.play.pet.position.x - mate.play.pet.position.x, office.play.pet.position.y - mate.play.pet.position.y) < 2)
+            fun("it follows me into a room, on both screens", office.petZone(.dog) == 1 && mate.petZone(.dog) == 1 && mate.petFollows(.dog) == id(1))
+            office.callPet(.dog); for s in [office, mate] { s.play.petStays = nil }; both(60)
+            fun("then wanders by itself, the same on both", office.petFollows(.dog) == nil && office.pet(.dog).goal == mate.pet(.dog).goal && hypot(office.pet(.dog).position.x - mate.pet(.dog).position.x, office.pet(.dog).position.y - mate.pet(.dog).position.y) < 2)
             for s in [office, mate] { s.play.petStays = CGPoint(x: l2 + 90, y: 140) }
+            // The others
+            for s in [office, mate] { s.play.onlyDog = false }
+            @MainActor func same(_ kind: PetKind) -> Bool { let a = office.pet(kind), b = mate.pet(kind); return hypot(a.position.x - b.position.x, a.position.y - b.position.y) < 3 && abs(a.lift - b.lift) < 3 }
+            var taken = Set<String>()
+            @MainActor func petPicture(_ name: String) { guard taken.insert(name).inserted else { return }; office.hourOverride = 12; if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pet-\(name).png")) }; office.hourOverride = nil }
+            people[0].room = 0; people[1].room = 0; both(30)
+            var together = 0, desks = 0, air = 0, slid = 0, dry = 0
+            for i in 0 ..< 300 {
+                both(1)
+                if PetKind.allCases.allSatisfy(same) { together += 1 }
+                if office.pet(.cat).lift > 20 { desks += 1 }
+                if case .fly = office.petPose(.parrot, now.timeIntervalSinceReferenceDate) { air += 1 }
+                if office.petPose(.penguin, now.timeIntervalSinceReferenceDate) == .slide { slid += 1 }
+                let r = office.pet(.ray)
+                if !r.isAway, r.along == 0, r.position.y + 44 < Double(IslandScenery.shoreLine(Int(r.position.x) + 32)) + 5 { dry += 1 }
+                if office.petPose(.cat, now.timeIntervalSinceReferenceDate) == .sleep, office.pet(.cat).lift > 20 { petPicture("nap") }
+                if office.petPose(.penguin, now.timeIntervalSinceReferenceDate) == .slide { petPicture("slide") }
+                if case .fly = office.petPose(.parrot, now.timeIntervalSinceReferenceDate) { petPicture("fly") }
+                if r.along != 0 { petPicture("side") }
+            }
+            fun("all animals in the same place on both (\(together) of 300 s; cat on desks \(desks) s, parrot flying \(air) s, penguin sliding \(slid) s, ray on land \(dry) s)", together > 290 && desks > 30 && air > 5 && slid > 5 && dry == 0)
+            for kind in PetKind.allCases where kind != .dog {
+                // To wherever it is; the ray and the parrot come round in time.
+                var tries = 0
+                while tries < 200, kind == .ray ? (office.pet(.ray).along != 0 || office.pet(.ray).isAway || !(60 ... 500).contains(office.pet(.ray).position.x)) : office.pet(kind).isWalking { both(1); tries += 1 }
+                people[0].room = office.petZone(kind); both(people[0].room == office.myRoom ? 0.1 : 0.1); joins = []
+                office.meetPet(kind); both(12)
+                fun("I meet the \(kind.name)", office.prompt == .pet(kind) && same(kind))
+                office.carePet(kind, 1); both(1.2)
+                fun("petting it shows for both", office.pet(kind).act == 1 && mate.pet(kind).act == 1)
+                petPicture(kind.rawValue)
+                office.meetPet(kind); office.carePet(kind, 2); both(1.2)
+                fun("and feeding it", office.pet(kind).act == 2 && mate.pet(kind).act == 2)
+                office.callPet(kind); people[0].room = 0; both(1); office.click(CGPoint(x: 200, y: 336)); both(14)
+                let me = office.walkers[id(1)]!.position, p = office.pet(kind).position
+                fun("then it comes along, on both", mate.petFollows(kind) == id(1) && same(kind) && abs(p.x - me.x) < 60 && (kind == .ray || abs(p.y - me.y) < 12))
+                if kind == .parrot { fun("on my shoulder", office.pet(.parrot).isCarried && mate.pet(.parrot).isCarried); petPicture("shoulder") }
+            }
+            petPicture("train")
+            for kind in PetKind.allCases where kind != .dog { office.callPet(kind) }
+            both(70); fun("and all go their own way again, the same on both", PetKind.allCases.allSatisfy { office.petFollows($0) == nil && same($0) })
+            office.receive(OfficeSignal(kind: "set", from: id(5), record: OfficeRecord(key: "ray", n: 900, by: id(5), v: [1, 200, 100, 0])))
+            office.receive(OfficeSignal(kind: "set", from: id(5), record: OfficeRecord(key: "parrot", n: 900, by: id(5), v: [1, 9000, 100, 0])))
+            fun("nonsense about them ignored", office.play.records.values.allSatisfy { $0.n < 900 })
+            for s in [office, mate] { s.play.onlyDog = true }
             fun("none of it joined a call", joins.isEmpty)
 
             // Round two: music, whiteboards, arcade.
