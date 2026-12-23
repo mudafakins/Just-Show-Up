@@ -1,6 +1,7 @@
 import SwiftUI
 
-// Taking it easy on the beach: a campfire, fishing, a sandcastle and swimming. People
+// Taking it easy on the beach (Room 3): a campfire, fishing, a sandcastle and swimming. There's
+// fishing from the boat as well. People
 // share only "I'm doing this, at this spot" and what they have in hand; each screen draws
 // the rest.
 
@@ -10,26 +11,25 @@ enum OfficeActivity: String, CaseIterable {
     /// Where people stand for it, on the shared floor plan.
     var spots: [CGPoint] {
         switch self {
-        case .fire: [CGPoint(x: 256, y: 322), CGPoint(x: 304, y: 322), CGPoint(x: 266, y: 338), CGPoint(x: 294, y: 338)]
-        case .fish: [CGPoint(x: 424, y: 349), CGPoint(x: 442, y: 349)]
-        case .castle: [CGPoint(x: 476, y: 338), CGPoint(x: 526, y: 338), CGPoint(x: 484, y: 350), CGPoint(x: 518, y: 350)]
-        case .swim: [CGPoint(x: 160, y: 349), CGPoint(x: 180, y: 349), CGPoint(x: 200, y: 349)]
+        case .fire: [CGPoint(x: 134, y: 326), CGPoint(x: 182, y: 326), CGPoint(x: 144, y: 342), CGPoint(x: 172, y: 342)]
+        case .fish: [CGPoint(x: 381, y: 386), CGPoint(x: 395, y: 390)]
+        case .castle: [CGPoint(x: 455, y: 318), CGPoint(x: 505, y: 318), CGPoint(x: 463, y: 330), CGPoint(x: 497, y: 330)]
+        case .swim: [CGPoint(x: 96, y: 362), CGPoint(x: 124, y: 362), CGPoint(x: 152, y: 362)]
         }
     }
 
-    static let fireplace = CGPoint(x: 280, y: 326), castlePlace = CGPoint(x: 501, y: 342), jetty = CGPoint(x: 433, y: 346)
+    static let fireplace = CGPoint(x: 158, y: 330), castlePlace = CGPoint(x: 480, y: 322)
     /// The castle's last piece, and how long the finished thing stands.
     static var castleName: String { OfficeChristmas.isOn ? "snow castle" : "sandcastle" }
     static let castleTop = 12, castleStands = 45.0, castleFades = 60.0, castleFalls = 2.5
 
-    func isHit(_ p: CGPoint) -> Bool {
-        func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Bool { p.x >= x && p.x < x + w && p.y >= y && p.y < y + h }
+    /// The water is for swimming, or for fishing if I'm in the boat.
+    func isHit(_ p: CGPoint, from room: Int) -> Bool {
         switch self {
-        case .fire: return box(264, 298, 32, 30)
-        case .castle: return box(482, 306, 38, 37)
-        // The sea is past the floor plan's edge, where clicks land on its last row.
-        case .fish: return box(418, 351, 32, 9)
-        case .swim: return p.y >= 358 && p.x > 30 && p.x < 410
+        case .fire: OfficePlan.isIn(.init(x: 142, y: 302, w: 32, h: 30), p)
+        case .castle: OfficePlan.isIn(.init(x: 461, y: 288, w: 38, h: 35), p)
+        case .fish: room == 0 ? OfficePlan.isSea(p) : OfficePlan.isPier(p)
+        case .swim: room != 0 && OfficePlan.isSea(p)
         }
     }
 
@@ -57,11 +57,10 @@ extension OfficePlan {
     // Things in the open that people walk round. Not part of the shared floor plan, where
     // older versions may still place someone, so standing there stays allowed.
     static let free: [Bool] = {
-        let things = [Block(x: 117, y: 290, w: 22, h: 7), Block(x: 423, y: 285, w: 22, h: 6), Block(x: 270, y: 316, w: 20, h: 8), Block(x: 487, y: 332, w: 28, h: 9)]
-            + (1 ... 3).map { Block(x: left($0) + 80, y: 79, w: 20, h: 5) }
-            + (1 ... 3).map { Block(x: left($0) + 40, y: 72, w: 8, h: 5) }
-            + [Block(x: left(1) + 30, y: 139, w: 30, h: 9), Block(x: left(2) + 16, y: 142, w: 20, h: 6)]
-            + (OfficeChristmas.isOn ? [Block(x: left(3) + 106, y: 236, w: 20, h: 7)] : [])
+        let things = [Block(x: 86, y: 279, w: 20, h: 7), Block(x: 352, y: 324, w: 22, h: 6), Block(x: 148, y: 320, w: 20, h: 8), Block(x: 466, y: 314, w: 28, h: 8), // snowman, music, fire, castle
+                      Block(x: 512, y: 294, w: 40, h: 7), Block(x: 356, y: 291, w: 26, h: 5), Block(x: 228, y: 303, w: 104, h: 5), // hammock, signpost, net
+                      Block(x: left(1) + 63, y: 227, w: 10, h: 4), Block(x: left(2) + 69, y: 226, w: 38, h: 5)] // coin, four in a row
+            + (OfficeChristmas.isOn ? [Block(x: 187, y: 280, w: 18, h: 7)] : [])
         return open.indices.map { i in
             let x = i % cols * cell + 2, y = i / cols * cell + 2
             return open[i] && !things.contains { x > $0.x - 5 && x < $0.x + $0.w + 5 && y > $0.y - 1 && y < $0.y + $0.h + 2 }
@@ -81,6 +80,12 @@ extension OfficeStore {
             switch act { case .castle: build(); case .swim: splash(); case .fish: pull(); case .fire: if d.item == "toast" { eat() } else if d.item == nil { toast() } }
             return
         }
+        if myRoom == 0 { // over the side, from where I sit
+            guard act == .fish, let w = walkers[me], w.isSeated else { return }
+            walkMe(to: w.goal)
+            doing = OfficeDoing(act: act, spot: w.goal)
+            return
+        }
         let others = walkers.filter { $0.key != me }.map(\.value.goal)
         guard let spot = Self.freeSpot(act, others) else { say("It's full: someone has to leave first"); return }
         walkMe(to: spot)
@@ -94,7 +99,13 @@ extension OfficeStore {
     func stopDoing() {
         guard let d = doing else { return }
         doing = nil
-        let away = CGPoint(x: d.spot.x + (d.act == .castle ? (d.spot.x < 500 ? -14 : 14) : 0), y: d.act == .castle ? 326 : d.act == .fire ? 348 : 326)
+        guard myRoom == 3 else { return }
+        let away: CGPoint = switch d.act {
+        case .castle: CGPoint(x: d.spot.x + (d.spot.x < OfficeActivity.castlePlace.x ? -14 : 14), y: 306)
+        case .fire: CGPoint(x: d.spot.x, y: 354)
+        case .fish: CGPoint(x: 388, y: 350)
+        case .swim: CGPoint(x: d.spot.x, y: 350)
+        }
         if let p = OfficePlan.nearestOpen(away) { walkMe(to: p) }
     }
 
@@ -169,7 +180,8 @@ extension OfficeStore {
     /// Each step: have I arrived, did something bite, is the toast eaten.
     func relaxOn(_ t: Double, _ me: Walker) {
         guard let d = doing else { return }
-        guard myTarget == d.spot, me.person.room == 0 else { doing = nil; return }
+        guard myTarget == d.spot, me.person.room == 3 || (me.person.room == 0 && d.act == .fish) else { doing = nil; return }
+        if me.person.room == 0, me.goal != d.spot { doing = nil; return }
         // Two of us chose the same place at the same moment: the one with the larger id moves over.
         if walkers.contains(where: { $0.key != me.person.id && $0.value.goal == d.spot && $0.key.uuidString < me.person.id.uuidString }) {
             if let other = Self.freeSpot(d.act, walkers.filter { $0.key != me.person.id }.map(\.value.goal)) {
@@ -202,6 +214,15 @@ extension OfficeStore {
 
     /// Someone as they should be drawn: in the water, on the jetty, on a log.
     func staged(_ w: Walker, _ t: Double) -> Walker {
+        guard w.person.room == 0, w.isSeated else { return posed(w, t) }
+        // In the boat, up and down with it.
+        var out = w
+        out.position.y += Double(Self.bob(t))
+        if effects[w.person.id]?.act == .fish { out.facing = w.position.x < 500 ? .left : .right }
+        return out
+    }
+
+    private func posed(_ w: Walker, _ t: Double) -> Walker {
         guard let e = effects[w.person.id] else { return w }
         var out = w
         if let act = e.act {
@@ -209,7 +230,7 @@ extension OfficeStore {
             let q = min(1, max(0, (t - e.actSince) / 0.6)), to = offset(act, i, t)
             out.position = CGPoint(x: w.position.x + to.x * q, y: w.position.y + to.y * q)
             if act == .swim, q < 1 { out.position.y -= 18 * 4 * q * (1 - q) }
-            let middle = act == .fire ? OfficeActivity.fireplace.x : act == .castle ? OfficeActivity.castlePlace.x : OfficeActivity.jetty.x
+            let middle = act == .fire ? OfficeActivity.fireplace.x : act == .castle ? OfficeActivity.castlePlace.x : 388
             switch act {
             case .fire: out.sits = true; out.facing = i > 1 ? .up : w.position.x < middle ? .right : .left
             case .castle: out.facing = w.position.x < middle ? .right : .left
@@ -226,8 +247,7 @@ extension OfficeStore {
 
     private func offset(_ act: OfficeActivity, _ i: Int, _ t: Double) -> CGPoint {
         switch act {
-        case .fish: CGPoint(x: 0, y: 24)
-        case .swim: CGPoint(x: Double(i - 1) * 26 + 6 * sin(t * 0.5 + Double(i) * 2), y: 42 + 1.2 * sin(t * 1.6 + Double(i)))
+        case .swim: CGPoint(x: Double(i - 1) * 26 + 6 * sin(t * 0.5 + Double(i) * 2), y: 44 + 1.2 * sin(t * 1.6 + Double(i)))
         default: .zero
         }
     }
@@ -235,7 +255,8 @@ extension OfficeStore {
     /// Notes when someone begins or stops doing something, or takes something in hand.
     func updateRelax(_ w: Walker, _ e: inout Effect, _ t: Double, fresh: Bool) {
         let act = w.person.act.flatMap(OfficeActivity.init).flatMap { a in
-            !w.isWalking && w.path.isEmpty && w.person.room == 0 && a.spots.contains { hypot($0.x - w.position.x, $0.y - w.position.y) < 2 } ? a : nil
+            !w.isWalking && w.path.isEmpty && (w.person.room == 0 ? a == .fish && w.sits
+                : w.person.room == 3 && a.spots.contains { hypot($0.x - w.position.x, $0.y - w.position.y) < 2 }) ? a : nil
         }
         if act != e.act {
             if let was = e.act { e.left = (t, offset(was, was.spots.firstIndex { hypot($0.x - w.position.x, $0.y - w.position.y) < 14 } ?? 0, t)) }
@@ -258,10 +279,10 @@ extension OfficeStore {
         let item = e.item ?? ""
         switch act {
         case .fire:
-            if item == "toast" { OfficeRelaxArt.toasting(m, x, y, side: w.facing == .up ? (w.position.x < 280 ? 1 : -1) : side, up: w.facing == .up, age, t) }
+            if item == "toast" { OfficeRelaxArt.toasting(m, x, y, side: w.facing == .up ? (w.position.x < OfficeActivity.fireplace.x ? 1 : -1) : side, up: w.facing == .up, age, t) }
             if item.hasPrefix("eat"), let how = Int(item.dropFirst(3)), age < 4, w.facing != .up { OfficeRelaxArt.bite(m, x + side * 8, y - 8, how, small: age > 2) }
         case .fish:
-            OfficeRelaxArt.rod(m, x, y, side: side, item: item, age, t)
+            OfficeRelaxArt.rod(m, x, y, side: side, deep: w.person.room == 0 ? 24 : 6, item: item, age, t)
             // Above the speech bubble or the raised hand, if there is one.
             let p = w.person, lift = p.talking || p.hand || p.muted || p.dnd ? 13 : 0
             if item == "bite" { OfficeRelaxArt.alert(m, x, y - 44 - lift - Int(t * 8) % 2) }
@@ -330,7 +351,7 @@ enum OfficeRelaxArt {
         return m.outlined(ink)
     }
 
-    // Campfire: 34 × 20 with its middle at x + 17, on the ground at y 328.
+    // Campfire: 34 × 20 with its middle at x + 17.
     static let campfire = made(34, 20) { m in
         m.ellipse(17, 14, 14, 4, 0x4a3a34)
         for (x, y) in [(3, 12), (8, 15), (14, 16), (20, 16), (26, 14), (28, 11), (5, 9), (25, 8)] { m.soft(x, y - 1, 5, 4, 0x9a9aa8); m.rect(x + 1, y - 1, 2, 1, 0xc4c4d0) }
@@ -357,7 +378,7 @@ enum OfficeRelaxArt {
 
     /// A marshmallow on a stick over the fire.
     static func toasting(_ m: Pixmap, _ x: Int, _ y: Int, side: Int, up: Bool, _ age: Double, _ t: Double) {
-        let from = (x: x + side * (up ? 6 : 7), y: y - (up ? 14 : 9)), to = (x: 280 - side * 6, y: 308)
+        let from = (x: x + side * (up ? 6 : 7), y: y - (up ? 14 : 9)), to = (x: Int(OfficeActivity.fireplace.x) - side * 6, y: Int(OfficeActivity.fireplace.y) - 18)
         for i in 0 ... 14 { m.rect(from.x + (to.x - from.x) * i / 14, from.y + (to.y - from.y) * i / 14, 1, 1, 0x8a5a34) }
         let c = crust(age)
         m.soft(to.x - 3, to.y - 3, 7, 6, ink); m.rect(to.x - 2, to.y - 2, 5, 4, c)
@@ -373,13 +394,13 @@ enum OfficeRelaxArt {
         m.soft(x - 5, y, 11, 12, ink); m.soft(x - 4, y + 1, 9, 10, 0xffd84d); m.rect(x, y + 2, 2, 5, 0xe8505b); m.rect(x, y + 8, 2, 2, 0xe8505b)
     }
 
-    static func rod(_ m: Pixmap, _ x: Int, _ y: Int, side: Int, item: String, _ age: Double, _ t: Double) {
+    static func rod(_ m: Pixmap, _ x: Int, _ y: Int, side: Int, deep: Int, item: String, _ age: Double, _ t: Double) {
         let pulled = item.hasPrefix("got") && age < 0.8
         let hand = (x: x + side * 7, y: y - 11), tip = (x: x + side * (pulled ? 14 : 23), y: y - (pulled ? 36 : 27))
         for i in 0 ... 16 { m.rect(hand.x + (tip.x - hand.x) * i / 16, hand.y + (tip.y - hand.y) * i / 16, i < 5 ? 2 : 1, 1, i < 5 ? 0x3d2418 : 0x8a5a34) }
         guard !item.hasPrefix("got") else { return }
         let bite = item == "bite", out = item == "wait" ? min(1, age * 2.2) : 1
-        let bx = tip.x + Int(Double(side) * 5 * out), by = tip.y + Int(Double(y + 4 - tip.y) * out) + (bite ? 2 + Int(t * 10) % 2 : Int((sin(t * 2.4)).rounded()))
+        let bx = tip.x + Int(Double(side) * 5 * out), by = tip.y + Int(Double(y + deep - tip.y) * out) + (bite ? 2 + Int(t * 10) % 2 : Int((sin(t * 2.4)).rounded()))
         for i in 0 ... 12 { m.rect(tip.x + (bx - tip.x) * i / 12, tip.y + (by - tip.y) * i / 12, 1, 1, 0xffffff, 0.6) }
         m.rect(bx - 1, by - 1, 3, 2, 0xe8505b); m.rect(bx - 1, by + 1, 3, 1, 0xffffff)
         if out >= 1 { let r = bite ? 5 + Int(t * 9) % 3 : 3; m.rect(bx - r, by + 2, r * 2 + 1, 1, 0xffffff, bite ? 0.8 : 0.4) }

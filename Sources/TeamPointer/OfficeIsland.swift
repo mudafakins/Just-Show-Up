@@ -1,8 +1,8 @@
 import Foundation
 
-// The office's other look: an original little beach house alone on a tropical island.
-// It uses the same floor plan (OfficePlan), so people on either look see each other in
-// the same places; only the pictures differ.
+// How the office looks: an original little beach house on an island, with a graphic design
+// studio in it. Room 1 is for working and Room 2 for meeting and relaxing, both in big
+// blocks of colour; Room 3 is the beach. Where everything stands is in OfficePlan.
 
 /// What the sky is doing at an hour of the day.
 struct IslandSky: Equatable {
@@ -32,15 +32,17 @@ struct IslandSky: Equatable {
 @MainActor
 enum IslandScenery {
     /// The picture is bigger than the floor plan: sky above, sea and sand around.
-    static let width = 624, height = 432, left = 32, top = 44
+    static let width = 624, height = 480, left = 32, top = 44
     private static let ink = 0x2a1a24
     private static let wood = 0x9a6238, woodDark = 0x6e4228, woodLight = 0xc98f56
     struct Theme { let wall: Int, floor: Int, rug: Int, accent: Int }
     static let themes = [
-        Theme(wall: 0xf09a84, floor: 0xd3a06a, rug: 0xd9604f, accent: 0xffb3a1),
-        Theme(wall: 0x8fd0b4, floor: 0xcb9a68, rug: 0x3f9c86, accent: 0x9ff0d0),
-        Theme(wall: 0xf4d27a, floor: 0xd6a466, rug: 0xe09a3a, accent: 0xffe08a),
+        Theme(wall: 0xffc53d, floor: 0xe9d3ae, rug: 0x2f55d4, accent: 0x7fa6ff),
+        Theme(wall: 0xff8fae, floor: 0xe6cfae, rug: 0x5b35b5, accent: 0xffb3cb),
+        Theme(wall: 0xf4d27a, floor: 0xe9f1fc, rug: 0xe09a3a, accent: 0xffe08a),
     ]
+    // The studio's colours.
+    private static let coral = 0xf2543d, cobalt = 0x2f55d4, sun = 0xffc53d, leaf = 0x1fa37a, plum = 0x5b35b5, rose = 0xff8fae, cream = 0xfff4e0, night = 0x1c1a3a
 
     /// The beach: snow at Christmas, sand otherwise.
     private static let beach = OfficeChristmas.isOn
@@ -48,11 +50,7 @@ enum IslandScenery {
         : (ground: 0xf2d79c, wet: 0xd9b679, light: 0xffedc2, dark: 0xdcbc80, shade: 0x8a5a3a, words: 0xc9a566, damp: 0xc4a068)
 
     /// Where the sand ends at the bottom, for a column of the picture.
-    static func shoreLine(_ x: Int) -> Int { shore(min(width - 1, max(0, x))) }
-    private static func shore(_ x: Int) -> Int {
-        let d = abs(Double(x) - 312) / 312
-        return 408 - Int(50 * pow(d, 14))
-    }
+    private static func shore(_ x: Int) -> Int { Int(OfficePlan.shore(Double(x - left))) + top }
 
     /// Where the sand begins down the sides of the house.
     private static func backShore(_ x: Int) -> Int {
@@ -83,79 +81,141 @@ enum IslandScenery {
         }
         // Speckles, shells and tufts of grass
         for i in 0 ..< 330 {
-            let x = (i * 197 + 31) % width, y = 306 + (i * 89) % 92
+            let x = (i * 197 + 31) % width, y = 300 + (i * 89) % 118
             if y < shore(x) - 10 { m.rect(x, y, 2, 1, i % 3 == 0 ? beach.light : beach.dark) }
         }
         if OfficeChristmas.isOn { // drifts
-            for (x, y, r) in [(70, 352, 30), (250, 344, 24), (330, 392, 40), (430, 352, 26), (590, 330, 22), (170, 396, 30), (520, 394, 34)] { m.ellipse(x, y + 1, r, 4, beach.dark); m.ellipse(x - 1, y - 1, r - 1, 4, 0xf8fbff) }
+            for (x, y, r) in [(60, 346, 26), (196, 312, 22), (150, 404, 34), (440, 372, 26), (590, 320, 20), (326, 412, 40), (556, 366, 22), (400, 396, 20)] { m.ellipse(x, y + 1, r, 4, beach.dark); m.ellipse(x - 1, y - 1, r - 1, 4, 0xf8fbff) }
         }
-        for (x, y) in OfficeChristmas.isOn ? [] : [(150, 388), (424, 380), (268, 394), (560, 372)] { m.soft(x, y, 5, 4, 0xffffff); m.rect(x + 1, y + 1, 1, 2, 0xf2a3a0); m.rect(x + 3, y + 1, 1, 2, 0xf2a3a0) }
-        for (x, y) in [(12, 344), (604, 350), (10, 262), (610, 272)] { for k in 0 ..< 4 { m.rect(x + k * 3 - 4, y - 4 - k % 2 * 3, 1, 5 + k % 2 * 3, 0x4f9d55) } }
+        for (x, y) in OfficeChristmas.isOn ? [] : [(150, 408), (424, 370), (268, 412), (560, 352)] { m.soft(x, y, 5, 4, 0xffffff); m.rect(x + 1, y + 1, 1, 2, 0xf2a3a0); m.rect(x + 3, y + 1, 1, 2, 0xf2a3a0) }
+        for (x, y) in [(12, 344), (604, 330), (10, 262), (610, 272)] { for k in 0 ..< 4 { m.rect(x + k * 3 - 4, y - 4 - k % 2 * 3, 1, 5 + k % 2 * 3, 0x4f9d55) } }
 
         m.originX = left; m.originY = top
         // Shade under the eaves and round the house
-        m.rect(-2, 262, 564, 5, beach.shade, 0.35)
-        for room in 1 ... 3 { paintRoom(m, room, sky) }
-        for post in 0 ... 3 {
-            let x = post * 185
-            m.rect(x, 0, 5, OfficePlan.floorEnd, ink); m.rect(x + 1, 0, 3, OfficePlan.floorEnd, wood); m.rect(x + 1, 0, 1, OfficePlan.floorEnd, woodLight)
-        }
-        m.text("BEACH", 334, 346, beach.words)
+        m.rect(-2, OfficePlan.floorEnd, 564, 5, beach.shade, 0.35)
+        for room in OfficePlan.indoors { paintRoom(m, room, sky) }
+        // The outer walls, and the one between the rooms with its archway
+        func post(_ x: Int, _ w: Int, _ from: Int, _ to: Int) { m.rect(x, from, w, to - from, ink); m.rect(x + 1, from, w - 2, to - from, wood); m.rect(x + 1, from, 1, to - from, woodLight) }
+        post(0, 5, 0, OfficePlan.floorEnd); post(555, 5, 0, OfficePlan.floorEnd)
+        let arch = OfficePlan.archway
+        m.rect(277, arch.from, 6, arch.to - arch.from, Pixmap.mix(themes[0].floor, 0x6a3c22, 0.18))
+        post(277, 6, 0, OfficePlan.archway.from); post(277, 6, OfficePlan.archway.to, OfficePlan.floorEnd)
+        for y in [OfficePlan.archway.from - 3, OfficePlan.archway.to] { m.soft(274, y, 12, 4, ink); m.rect(275, y + 1, 10, 2, woodLight) }
+        paintCourt(m)
         m.originX = 0; m.originY = 0
         return m
     }
 
+    /// A quarter of a disc: `corner` 0 to 3 is where its centre is (top left, top right, bottom left, bottom right).
+    private static func quarter(_ m: Pixmap, _ x: Int, _ y: Int, _ size: Int, _ corner: Int, _ c: Int) {
+        for i in 0 ..< size {
+            let d = Double(i) + 0.5, long = Int((Double(size * size) - d * d).squareRoot().rounded()), row = corner < 2 ? y + i : y + size - 1 - i
+            m.rect(corner % 2 == 0 ? x : x + size - long, row, long, 1, c)
+        }
+    }
+
+    /// Half a disc standing on the foot of the wall.
+    private static func dome(_ m: Pixmap, _ x: Int, _ r: Int, _ c: Int) {
+        for i in 0 ..< r { let half = Int((Double(r * r) - pow(Double(i) + 0.5, 2)).squareRoot().rounded()); m.rect(x - half, OfficePlan.wallHeight - 1 - i, half * 2, 1, c) }
+    }
+
     private static func paintRoom(_ m: Pixmap, _ room: Int, _ sky: IslandSky) {
-        let t = themes[room - 1], x = OfficePlan.left(room), w = OfficePlan.roomWidth, wall = OfficePlan.wallHeight
-        // Plank floor
-        let deep = OfficePlan.floorEnd - wall, seam = Pixmap.mix(t.floor, 0x6a3c22, 0.22)
-        for c in 0 ..< 15 {
-            let bx = x + c * 12
-            m.rect(bx, wall, 12, deep, [t.floor, Pixmap.mix(t.floor, 0x7a4a2a, 0.07), Pixmap.mix(t.floor, 0xfff0d0, 0.1)][(c * 5 + room) % 3])
-            m.rect(bx, wall, 1, deep, seam)
-            let joint = wall + 30 + (c * 71 + room * 17) % 150
-            m.rect(bx, joint, 12, 1, seam); m.rect(bx + 3, joint - 3, 1, 1, seam); m.rect(bx + 9, joint + 3, 1, 1, seam)
-            m.rect(bx + 4 + c % 4, wall + (c * 43) % 170, 1, 14, seam, 0.5)
+        let t = themes[room - 1], x = OfficePlan.left(room), w = OfficePlan.roomWidth, wall = OfficePlan.wallHeight, deep = OfficePlan.floorEnd - wall
+        // Pale boards
+        let seam = Pixmap.mix(t.floor, 0x6a3c22, 0.13)
+        for r in 0 ... deep / 12 {
+            let y = wall + r * 12, h = min(12, OfficePlan.floorEnd - y)
+            m.rect(x, y, w, h, [t.floor, Pixmap.mix(t.floor, 0x7a4a2a, 0.04), Pixmap.mix(t.floor, 0xffffff, 0.14)][(r * 5 + room) % 3])
+            m.rect(x, y, w, 1, seam)
+            for k in 0 ..< 4 { m.rect(x + (r * 47 + k * 71 + room * 13) % w, y, 1, h, seam) }
         }
-        m.rect(x, wall, w, 6, 0x3a1a10, 0.28); m.rect(x, wall, 3, OfficePlan.floorEnd - wall, 0x3a1a10, 0.2)
-        // Round woven rug
-        m.ellipse(x + 90, 222, 34, 13, Pixmap.mix(t.rug, 0x3a1a10, 0.35))
-        for (i, c) in [t.rug, 0xfff0d0, t.rug, 0xfff0d0].enumerated() { m.ellipse(x + 90, 221, 32 - i * 8, 12 - i * 3, c) }
-        // Light through the round window
-        for row in 0 ..< 90 {
-            let half = 19 + row / 9
-            m.rect(x + 40 + row / 3 - half, wall + row, half * 2, 1, 0xfff2c0, 0.16 * (1 - sky.night) * (1 - Double(row) / 90))
-        }
+        m.rect(x, wall, w, 5, 0x3a1a10, 0.2); m.rect(x, wall, 3, deep, 0x3a1a10, 0.14)
+        if room == 1 { studioRug(m, x) } else { loungeRug(m, x) }
+        // Light through the window
+        let glass = room == 1 ? (from: x + 22, wide: 40) : (from: x + 80, wide: 28)
+        for row in 0 ..< 80 { m.rect(glass.from + row / 3, wall + row, glass.wide, 1, 0xfff2c0, 0.2 * (1 - sky.night) * (1 - Double(row) / 80)) }
 
-        // Painted board wall
+        // The wall, in big shapes
         m.rect(x, 0, w, wall, t.wall)
-        for i in stride(from: 0, to: w, by: 15) { m.rect(x + i, 4, 1, wall - 9, 0x5a2a20, 0.13); m.rect(x + i + 1, 4, 1, wall - 9, 0xffffff, 0.12) }
-        m.rect(x, 0, w, 3, woodDark); m.rect(x, 3, w, 3, 0x5a2a20, 0.2)
-        m.rect(x, wall - 6, w, 6, 0xfff4e0); m.rect(x, wall - 1, w, 1, ink)
-
-        // Round window, looking out to sea
-        m.ellipse(x + 40, 29, 21, 21, ink); m.ellipse(x + 40, 29, 20, 20, 0xfff4e0); m.ellipse(x + 40, 29, 17, 17, ink)
-        for dy in -16 ... 16 {
-            let half = Int((16.0 * 16 - Double(dy * dy)).squareRoot())
-            let c = dy < 3 ? Pixmap.mix(sky.top, sky.bottom, Double(dy + 16) / 19) : Pixmap.mix(sky.sea, 0x0a3a6a, 0.2 - Double(dy) / 100)
-            m.rect(x + 40 - half, 29 + dy, half * 2, 1, c)
+        if room == 1 {
+            dome(m, x + 90, 50, coral)
+            m.rect(x + 122, 0, 150, wall, cobalt)
+            quarter(m, x + 232, wall - 40, 40, 3, rose); quarter(m, x + 122, 0, 28, 0, sun)
+        } else {
+            m.rect(x, 0, 74, wall, plum)
+            for (r, c) in [(44, coral), (32, sun), (20, cream)] { dome(m, x + 124, r, c) }
+            m.rect(x + 136, 0, 136, wall, leaf)
+            quarter(m, x + 228, 0, 44, 1, sun)
         }
-        m.rect(x + 28, 36, 7, 1, 0xffffff, 0.6); m.rect(x + 44, 39, 8, 1, 0xffffff, 0.6)
-        if room == 2 { m.rect(x + 42, 24, 1, 8, 0xffffff); m.rect(x + 38, 25, 4, 6, 0xffffff); m.rect(x + 37, 32, 10, 2, 0xd9604f) } // a far sail
-        else { m.soft(x + 30 + room * 2, 19, 12, 4, 0xffffff, 0.85) }
-        m.rect(x + 39, 13, 2, 33, 0xfff4e0); m.rect(x + 24, 28, 33, 2, 0xfff4e0)
+        m.rect(x, 0, w, 3, night, 0.5)
+        m.rect(x, wall - 5, w, 5, cream); m.rect(x, wall - 1, w, 1, ink)
+        if room == 1 { studioWall(m, x, sky) } else { loungeWall(m, x, sky) }
 
-        // Driftwood sign on a rope
-        m.rect(x + 80, 5, 1, 5, 0xe9d9b0); m.rect(x + 99, 5, 1, 5, 0xe9d9b0)
-        m.soft(x + 74, 9, 32, 12, ink); m.soft(x + 75, 10, 30, 10, woodLight); m.rect(x + 76, 18, 28, 1, wood)
-        m.text("ROOM \(room)", x + 79, 12, 0x4a2a1c)
-        // Old television on a wall shelf (its picture is drawn live)
-        m.rect(x + 134, 4, 1, 6, ink); m.rect(x + 148, 4, 1, 6, ink); m.rect(x + 130, 3, 5, 1, ink); m.rect(x + 148, 3, 5, 1, ink)
-        m.soft(x + 112, 9, 58, 36, ink); m.soft(x + 113, 10, 56, 34, woodDark); m.rect(x + 114, 10, 54, 2, wood)
-        m.soft(x + 115, 13, 42, 28, ink)
-        m.ellipse(x + 163, 18, 3, 3, 0xe9d9b0); m.ellipse(x + 163, 26, 3, 3, 0xe9d9b0); for k in 0 ..< 3 { m.rect(x + 160, 33 + k * 3, 6, 1, 0x3a2018) }
-        m.rect(x + 108, 45, 66, 3, woodLight); m.rect(x + 108, 48, 66, 1, ink, 0.5)
-        if OfficeChristmas.isOn { OfficeChristmas.stockings(m, x) }
+        // The room's name, on a hanging sign
+        let sx = x + (room == 1 ? 73 : 77)
+        m.rect(sx + 6, 4, 1, 6, night); m.rect(sx + 27, 4, 1, 6, night)
+        m.soft(sx, 10, 34, 13, night); m.soft(sx + 1, 11, 32, 11, cream)
+        m.text("ROOM \(room)", sx + 6, 14, night)
+
+        // The board, framed; what's on it is drawn live
+        let b = OfficePlan.board(room)
+        m.soft(b.x - 3, b.y - 3, b.w + 6, b.h + 6, night); m.rect(b.x - 2, b.y - 2, b.w + 4, b.h + 4, room == 1 ? 0xffffff : cream)
+        if room == 2 { m.rect(b.x + 30, b.y + b.h + 2, 34, 3, night); for (i, c) in [coral, cobalt, leaf].enumerated() { m.rect(b.x + 34 + i * 9, b.y + b.h + 1, 6, 2, c) } }
+        if OfficeChristmas.isOn { OfficeChristmas.garland(m, x + 2, w - 4) }
+    }
+
+    /// The view: sky and sea, in whatever shape the window is.
+    private static func view(_ sky: IslandSky, _ y: Int, _ from: Int, _ to: Int) -> Int {
+        let line = from + (to - from) * 6 / 10
+        return y < line ? Pixmap.mix(sky.top, sky.bottom, Double(y - from) / Double(line - from)) : Pixmap.mix(sky.sea, 0x0a3a6a, 0.25 * Double(to - y) / Double(to - line))
+    }
+
+    private static func studioWall(_ m: Pixmap, _ x: Int, _ sky: IslandSky) {
+        // A big studio window
+        m.rect(x + 18, 10, 48, 44, night); m.rect(x + 19, 11, 46, 42, 0xffffff)
+        for y in 13 ..< 51 { m.rect(x + 21, y, 42, 1, view(sky, y, 13, 51)) }
+        m.soft(x + 26, 18, 13, 4, 0xffffff, 0.85); m.rect(x + 48, 34, 1, 5, 0xffffff); m.rect(x + 45, 35, 3, 3, 0xffffff); m.rect(x + 44, 39, 8, 1, coral) // a far sail
+        m.rect(x + 41, 11, 2, 42, 0xffffff); m.rect(x + 19, 27, 46, 2, 0xffffff); m.rect(x + 16, 53, 52, 3, night); m.rect(x + 17, 53, 50, 2, cream)
+        // Pin-up wall: two posters and a strip of swatches
+        m.rect(x + 127, 8, 22, 27, night); m.rect(x + 128, 9, 20, 25, cream); m.ellipse(x + 138, 18, 7, 7, coral); m.rect(x + 128, 24, 20, 10, sun); quarter(m, x + 128, 24, 10, 2, night)
+        m.rect(x + 127, 38, 22, 20, night); m.rect(x + 128, 39, 20, 18, rose); for i in 0 ..< 4 { m.rect(x + 130 + i * 5, 41 + i * 3, 3, 14 - i * 3, i % 2 == 0 ? cobalt : cream) }
+        for (i, c) in [coral, sun, leaf, cream, plum].enumerated() { m.rect(x + 127 + i * 5, 61, 4, 5, c) }
+    }
+
+    private static func loungeWall(_ m: Pixmap, _ x: Int, _ sky: IslandSky) {
+        // A round window
+        m.ellipse(x + 94, 43, 17, 17, night); m.ellipse(x + 94, 43, 16, 16, cream)
+        for dy in -13 ... 13 { let half = Int((13.0 * 13 - Double(dy * dy)).squareRoot()); m.rect(x + 94 - half, 43 + dy, half * 2, 1, view(sky, 43 + dy, 30, 57)) }
+        m.rect(x + 93, 29, 2, 28, cream); m.rect(x + 80, 42, 28, 2, cream)
+    }
+
+    /// Room 1: a chequer of quarter circles under the big table.
+    private static func studioRug(_ m: Pixmap, _ x: Int) {
+        m.rect(x + 32, 118, 208, 82, 0x3a1a10, 0.22); m.rect(x + 32, 116, 208, 82, cobalt)
+        let colours = [coral, sun, cream, rose, leaf]
+        for r in 0 ..< 3 { for c in 0 ..< 8 {
+            let i = r * 8 + c, px = x + 34 + c * 26 - (c > 0 ? 0 : 0), py = 118 + r * 26
+            if (r + c) % 2 == 0 { quarter(m, px, py, 24, (i * 7 + r) % 4, colours[(i * 3 + r) % 5]) } else if i % 3 == 0 { m.ellipse(px + 12, py + 12, 7, 7, colours[(i + 2) % 5]) }
+        } }
+        for i in stride(from: 0, to: 80, by: 4) { m.rect(x + 29, 117 + i, 3, 2, cream); m.rect(x + 240, 117 + i, 3, 2, cream) }
+    }
+
+    /// Room 2: one big rainbow of rings.
+    private static func loungeRug(_ m: Pixmap, _ x: Int) {
+        m.ellipse(x + 136, 162, 104, 46, 0x3a1a10, 0.22)
+        for (i, c) in [plum, coral, sun, cream, rose, plum].enumerated() { m.ellipse(x + 136, 160, 104 - i * 15, 46 - i * 7, c) }
+    }
+
+    /// Swept clear of snow, seen from the near end.
+    private static func paintCourt(_ m: Pixmap) {
+        let from = 272, to = 358, line = 0xffffff
+        func half(_ y: Int) -> Int { 42 + (y - from) * 20 / (to - from) }
+        for y in from - 6 ..< to + 7 { let h = half(y) + 14; m.rect(280 - h, y, h * 2, 1, Pixmap.mix(beach.dark, 0x4a8f9a, 0.35)) }
+        for y in from ..< to { let h = half(y); m.rect(280 - h, y, h * 2, 1, (y - from) / 11 % 2 == 0 ? 0x2f9c8a : 0x37a895); m.rect(280 - h, y, 2, 1, line); m.rect(278 + h, y, 2, 1, line); m.rect(280 - h * 3 / 4, y, 1, 1, line); m.rect(279 + h * 3 / 4, y, 1, 1, line) }
+        for y in [from, to - 2] { m.rect(280 - half(y), y, half(y) * 2, y == from ? 1 : 2, line) }
+        for y in [290, 332] { m.rect(280 - half(y) * 3 / 4, y, half(y) * 3 / 2, 1, line) }
+        m.rect(279, 290, 1, 42, line)
+        if OfficeChristmas.isOn { for i in 0 ..< 26 { let y = from - 5 + i * 37 % 97, side = i % 2 == 0 ? 1 : -1; m.ellipse(280 + side * (half(y) + 14 + i % 3), y, 5, 2, 0xf8fbff) } }
     }
 
     /// Sloped tiles with a round attic window: drawn after the clouds, so they pass behind.
@@ -186,51 +246,66 @@ enum IslandScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), game(OfficeGame, Int), net(Int), music(Int), arcade, relax(OfficeActivity) }
+        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), game(OfficeGame, Int), net, music(Int), arcade, relax(OfficeActivity), boat }
     }
 
     static let props: [Prop] = {
         var all: [Prop] = []
-        for room in 1 ... 3 {
+        let floor = OfficePlan.floorEnd, front = floor - 18
+        for room in OfficePlan.indoors {
             let x = OfficePlan.left(room)
-            for (i, d) in OfficePlan.desks.enumerated() {
-                all.append(Prop(picture: table(room, seed: room * 4 + i), x: x + d.0 - 1, top: d.1 - 5, y: d.1 + OfficePlan.deskSize.h))
-                for s in [17, 51] { all.append(Prop(picture: cushion(room, s == 17), x: x + d.0 + s - 10, top: d.1 - 11, y: d.1 - 4)) }
-            }
-            for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
-            all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : OfficePlayArt.arcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
-            all.append(Prop(picture: OfficePlayArt.boombox, x: x + 77, top: 49, y: 85, use: .music(room)))
-            all.append(Prop(picture: OfficeGameArt.stand, x: x + 37, top: 50, y: 77, use: .game(.coin, room)))
-            all.append(Prop(picture: OfficeGameArt.court, x: x + 115, top: 126, y: 58, use: .game(.tennis, room)))
-            all.append(Prop(picture: OfficeGameArt.net, x: x + 138, top: 124, y: 146, use: .net(room)))
-            if room == 1 { all.append(Prop(picture: OfficeGameArt.fourTable, x: x + 28, top: 118, y: 149, use: .game(.four, 1))) }
-            if room == 2 { all.append(Prop(picture: OfficeGameArt.darts, x: x + 14, top: 108, y: 148, use: .game(.darts, 2))) }
-            all.append(Prop(picture: OfficePlayArt.hoop, x: x + 76, top: 21, y: 57, use: .hoop(room)))
-            all.append(Prop(picture: coffeeMachine, x: x + 24, top: 206, y: 243, use: .coffee(room)))
-            all.append(Prop(picture: jug, x: x + 37, top: 206, y: 243, use: .drink(room)))
-            all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 35, y: 77, use: .lamp(room)))
-            all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
-            if room == 3 {
-                all.append(Prop(picture: hammock, x: x + 128, top: 206, y: 244, use: .bed))
-                if OfficeChristmas.isOn { all.append(Prop(picture: OfficeChristmas.tree, x: x + 104, top: 205, y: 243, use: .tree(3))) }
-            } else {
-                all.append(Prop(picture: shells, x: x + 130, top: 206, y: 243)); all.append(OfficeChristmas.isOn ? Prop(picture: OfficeChristmas.tree, x: x + 154, top: 205, y: 244, use: .tree(room)) : Prop(picture: pot, x: x + 153, top: 206, y: 244))
-            }
+            for wx in [x, x + 152] { all.append(Prop(picture: frontWall(room), x: wx, top: floor - 19, y: floor)) }
+            all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 52, y: 94, use: .lamp(room)))
+            all.append(Prop(picture: OfficePlayArt.fan, x: x + 255, top: 52, y: 94, use: .fan(room)))
+            all.append(Prop(picture: coffeeMachine, x: x + 3, top: front - 38, y: front, use: .coffee(room)))
+            all.append(Prop(picture: jug, x: x + 17, top: front - 38, y: front, use: .drink(room)))
+            all.append(Prop(picture: shelf(room), x: x + (room == 1 ? 196 : 184), top: front - 38, y: front))
         }
+        let x1 = OfficePlan.left(1), x2 = OfficePlan.left(2)
+        // Room 1
+        all.append(Prop(picture: OfficePlayArt.hoop, x: x1 + 76, top: 38, y: 73, use: .hoop(1)))
+        all.append(Prop(picture: plotter, x: x1 + 20, top: 60, y: 97))
+        all.append(Prop(picture: cabinets, x: x1 + 138, top: 70, y: 99))
+        let desk = OfficePlan.table
+        all.append(Prop(picture: bigTable, x: x1 + desk.x - 1, top: desk.y - 5, y: desk.y + desk.h))
+        for (i, s) in OfficePlan.tableSeats.enumerated() {
+            all.append(Prop(picture: stool([coral, leaf, plum, rose][i], back: false), x: x1 + s - 10, top: desk.y - 13, y: desk.y - 5))
+            all.append(Prop(picture: stool([sun, cobalt, coral, leaf][i], back: true), x: x1 + s - 10, top: 171, y: 182))
+        }
+        all.append(Prop(picture: OfficeGameArt.stand, x: x1 + 61, top: front - 28, y: front - 1, use: .game(.coin, 1)))
+        // Room 2
+        all.append(Prop(picture: OfficeGameArt.darts, x: x2 + 20, top: 9, y: 73, use: .game(.darts, 2)))
+        all.append(Prop(picture: OfficePlayArt.arcade, x: x2 + 82, top: 60, y: 98, use: .arcade))
+        for (i, s) in OfficePlan.couches.enumerated() {
+            all.append(Prop(picture: couch(i == 1), x: x2 + s.x - 1, top: s.y - 14, y: s.y + 4))
+            all.append(Prop(picture: couchArm, x: x2 + s.x - 1, top: s.y + 49, y: s.y + 61))
+        }
+        for (i, p) in OfficePlan.poufs.enumerated() { all.append(Prop(picture: pouf(i == 0 ? sun : leaf), x: x2 + p - 10, top: 131, y: 133)) }
+        all.append(Prop(picture: lowTable, x: x2 + OfficePlan.lowTable.x - 1, top: 145, y: 172))
+        all.append(Prop(picture: OfficeGameArt.fourTable, x: x2 + 66, top: front - 44, y: front - 1, use: .game(.four, 2)))
+        // Room 3
         for (i, s) in OfficePlan.sofas.enumerated() {
             all.append(Prop(picture: OfficeChristmas.capped(parasol(i), 3), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
             all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i)))
         }
-        all.append(Prop(picture: OfficeRelaxArt.campfire, x: 263, top: 309, y: 327, use: .relax(.fire)))
+        let fire = OfficeActivity.fireplace, castle = OfficeActivity.castlePlace
+        all.append(Prop(picture: OfficeRelaxArt.campfire, x: Int(fire.x) - 17, top: Int(fire.y) - 17, y: Int(fire.y) + 1, use: .relax(.fire)))
         for s in OfficeActivity.fire.spots { all.append(Prop(picture: OfficeRelaxArt.log, x: Int(s.x) - 9, top: Int(s.y) - 1, y: Int(s.y))) }
-        all.append(Prop(picture: Pixmap(1, 1), x: 500, top: 340, y: 343, use: .relax(.castle)))
-        all.append(Prop(picture: OfficePlayArt.boombox, x: 421, top: 255, y: 291, use: .music(0)))
-        all.append(Prop(picture: boards, x: 484, top: 256, y: 293))
-        if OfficeChristmas.isOn { all.append(Prop(picture: OfficeChristmas.snowman, x: 114, top: 262, y: 297)) }
-        all.append(Prop(picture: OfficeChristmas.capped(drinks, 3), x: 0, top: 252, y: 297, use: .drink(0)))
-        all.append(Prop(picture: OfficeChristmas.capped(coolBox, 1), x: 512, top: 262, y: 297))
-        all.append(Prop(picture: OfficeChristmas.capped(palm(false), 1), x: -34, top: 74, y: 300))
-        all.append(Prop(picture: OfficeChristmas.capped(palm(true), 1), x: 534, top: 88, y: 312))
+        all.append(Prop(picture: Pixmap(1, 1), x: Int(castle.x) - 1, top: Int(castle.y) - 2, y: Int(castle.y) + 1, use: .relax(.castle)))
+        all.append(Prop(picture: OfficePlayArt.boombox, x: 350, top: 294, y: 330, use: .music(3)))
+        all.append(Prop(picture: OfficeGameArt.net, x: 224, top: 293, y: 308, use: .net))
+        all.append(Prop(picture: OfficeChristmas.capped(signpost, 1), x: 350, top: 262, y: 297))
+        all.append(Prop(picture: hammock, x: 506, top: 262, y: 300, use: .bed))
+        if OfficeChristmas.isOn {
+            all.append(Prop(picture: OfficeChristmas.snowman, x: 82, top: 250, y: 285))
+            for room in 1 ... 3 { let at = OfficePlan.tree(room); all.append(Prop(picture: OfficeChristmas.tree, x: at.x, top: at.y, y: at.y + 39, use: .tree(room))) }
+        }
+        all.append(Prop(picture: OfficeChristmas.capped(drinks, 3), x: 0, top: 240, y: 285, use: .drink(3)))
+        all.append(Prop(picture: OfficeChristmas.capped(palm(false), 1), x: -34, top: 62, y: 288))
+        all.append(Prop(picture: OfficeChristmas.capped(palm(true), 1), x: 534, top: 76, y: 300))
+        // The boat: what's behind the people in it, and the side in front of them.
+        all.append(Prop(picture: boatInside, x: OfficePlan.boat.x, top: 372, y: 376, use: .boat))
+        all.append(Prop(picture: boatSide, x: OfficePlan.boat.x, top: 394, y: 412, use: .boat))
         return all.sorted { $0.y < $1.y }
     }()
 
@@ -240,41 +315,134 @@ enum IslandScenery {
         return m.outlined(ink)
     }
 
-    private static func table(_ room: Int, seed: Int) -> Pixmap {
-        made(70, 38) { m in
-            // Straw mat, short legs, thick top
-            m.rect(2, 26, 66, 10, 0xe3c886); m.rect(2, 26, 66, 2, 0xb99a5c); m.rect(2, 34, 66, 2, themes[room - 1].rug)
-            for x in stride(from: 6, to: 66, by: 6) { m.rect(x, 28, 1, 6, 0xcdb070) }
-            m.rect(6, 21, 5, 9, 0x5f3722); m.rect(59, 21, 5, 9, 0x5f3722)
-            m.soft(1, 6, 68, 17, 0xa5673c); m.rect(3, 6, 64, 2, 0xc98a58); m.rect(1, 19, 68, 4, 0x7d4a2b); m.rect(10, 13, 14, 1, 0x935a34); m.rect(40, 10, 18, 1, 0x935a34)
-            for (i, x) in [18, 52].enumerated() {
-                m.soft(x - 8, 8, 16, 10, 0x3d4263); m.soft(x - 7, 8, 14, 8, 0x8f98c0); m.rect(x - 6, 8, 12, 1, 0xbcc4e4); m.rect(x - 1, 11, 2, 2, 0xffffff)
-                m.rect(x - 9, 17, 18, 1, 0x2d3150)
-                switch (seed + i * 3) % 5 {
-                case 0: m.soft(x + 10, 9, 6, 7, 0x8a5a34); m.rect(x + 11, 9, 4, 2, 0xfff4e0); m.rect(x + 13, 5, 1, 4, 0xe05a4f) // coconut drink
-                case 1: m.rect(x - 15, 9, 6, 8, 0xfff6e0); m.rect(x - 14, 11, 4, 1, 0xa9a5b8); m.rect(x - 14, 13, 3, 1, 0xa9a5b8)
-                case 2: m.soft(x + 9, 9, 7, 7, 0x58b368); m.rect(x + 10, 11, 5, 3, 0xe8505b); m.rect(x + 11, 12, 1, 1, ink); m.rect(x + 13, 12, 1, 1, ink) // watermelon
-                case 3: m.rect(x - 15, 12, 6, 4, 0xffffff); m.soft(x - 15, 9, 6, 4, 0xffb0c4); m.rect(x - 13, 8, 2, 1, 0xe05a4f) // shaved ice
-                default: m.ellipse(x + 12, 13, 3, 3, 0xffa63d); m.rect(x + 12, 9, 2, 1, 0x4f9d55)
+    /// Room 1's table for eight, 174 × 46: a white top on coloured legs, with work all over it.
+    private static let bigTable = made(174, 46) { m in
+        for (x, c) in [(8, coral), (60, sun), (110, leaf), (161, coral)] { m.rect(x, 28, 5, 14, c); m.rect(x, 28, 2, 14, Pixmap.mix(c, 0xffffff, 0.3)) }
+        m.rect(4, 40, 166, 3, 0x3a1a10, 0.25)
+        m.soft(1, 6, 172, 25, 0xfffaf0); m.rect(1, 27, 172, 4, 0xd9cdbb); m.rect(4, 6, 166, 1, 0xffffff)
+        for (i, s) in OfficePlan.tableSeats.enumerated() { // an open laptop, seen from behind
+            let x = s - OfficePlan.table.x + 1
+            m.soft(x - 9, 8, 18, 11, night); m.soft(x - 8, 8, 16, 9, [0xc4cbe0, 0x5b6488, 0xc4cbe0, 0x5b6488][i]); m.ellipse(x, 12, 2, 2, [coral, sun, leaf, rose][i]); m.rect(x - 10, 18, 20, 1, night)
+            m.rect(x - 7, 23, 14, 3, 0xe4dccb); m.rect(x - 6, 24, 9, 1, [cobalt, coral, plum, leaf][i]) // a sheet for whoever sits opposite
+        }
+        // Between them: a fan of swatches, a pot of markers, a sketchbook, a mug and a plant
+        for (i, c) in [coral, sun, leaf, cobalt].enumerated() { m.rect(40 + i * 2, 10 + i % 2, 3, 9, c) }
+        m.rect(3, 12, 7, 8, cobalt); for (i, c) in [coral, sun, leaf].enumerated() { m.rect(4 + i * 2, 7 + i % 2, 1, 5, c) }
+        m.rect(79, 10, 13, 10, sun); m.rect(80, 11, 11, 8, 0xffffff); m.ellipse(85, 15, 2, 2, coral)
+        m.rect(119, 13, 5, 6, coral); m.rect(124, 14, 2, 3, coral); m.rect(120, 13, 3, 1, 0x6e4228)
+        m.rect(161, 14, 8, 6, rose); m.ellipse(165, 11, 4, 4, leaf); m.rect(164, 7, 1, 4, 0x58c890)
+    }
+
+    /// 20 × 16; seen from behind it has a backrest.
+    private static func stool(_ c: Int, back: Bool) -> Pixmap {
+        made(20, 16) { m in
+            let deep = Pixmap.mix(c, 0x201030, 0.28)
+            if back { m.rect(4, 11, 2, 4, night); m.rect(14, 11, 2, 4, night); m.soft(2, 2, 16, 10, c); m.rect(4, 3, 12, 1, Pixmap.mix(c, 0xffffff, 0.4)); m.rect(2, 10, 16, 2, deep); m.ellipse(10, 6, 2, 2, deep) }
+            else { m.soft(1, 2, 18, 11, deep); m.soft(1, 1, 18, 9, c); m.rect(4, 2, 12, 1, Pixmap.mix(c, 0xffffff, 0.4)) }
+        }
+    }
+
+    private static func frontWall(_ room: Int) -> Pixmap {
+        let m = Pixmap(120, 19), c = themes[room - 1].wall, stripe = room == 1 ? cobalt : leaf
+        m.rect(0, 0, 120, 19, ink); m.rect(0, 1, 120, 4, cream); m.rect(0, 6, 120, 12, c)
+        // A band of triangles
+        for i in 0 ..< 10 { for k in 0 ..< 10 { m.rect(i * 12 + k / 2, 7 + k, 11 - k / 2 * 2, 1, i % 2 == 0 ? stripe : coral) } }
+        m.rect(0, 6, 120, 1, ink, 0.4)
+        if OfficeChristmas.isOn { OfficeChristmas.wreath(m, 60, 10, 5, 14) }
+        return m
+    }
+
+    /// Room 1's large printer, a poster coming out of it: 52 × 38.
+    private static let plotter = made(52, 38) { m in
+        m.rect(5, 18, 3, 18, 0x5b6488); m.rect(44, 18, 3, 18, 0x5b6488); m.rect(3, 34, 8, 2, night); m.rect(41, 34, 8, 2, night)
+        m.soft(1, 4, 50, 14, 0xf4f6fb); m.rect(1, 14, 50, 4, 0xb9c2d8); m.rect(3, 7, 34, 3, night); m.rect(41, 7, 7, 4, 0x4be0a0); m.rect(3, 1, 44, 3, 0xd8deea); m.rect(10, 1, 30, 1, 0xffffff)
+        m.rect(10, 16, 32, 19, cream); m.rect(10, 16, 32, 9, cobalt); m.ellipse(20, 26, 6, 6, coral); m.rect(30, 20, 8, 12, sun); m.rect(10, 34, 32, 1, 0xd9cdbb)
+    }
+
+    /// Drawers for large paper, with rolls and a cutting mat on top: 96 × 29.
+    private static let cabinets = made(96, 29) { m in
+        for (i, c) in [coral, sun, rose].enumerated() {
+            let x = 1 + i * 31
+            m.rect(x, 7, 32, 20, c)
+            for k in 0 ..< 4 { m.rect(x + 2, 9 + k * 4, 28, 3, Pixmap.mix(c, 0xffffff, 0.25)); m.rect(x + 13, 10 + k * 4, 6, 1, night) }
+        }
+        m.rect(1, 5, 94, 3, cream); m.rect(3, 26, 4, 2, night); m.rect(89, 26, 4, 2, night)
+        m.rect(6, 2, 24, 3, 0xffffff); m.rect(6, 4, 24, 1, 0xd9cdbb); m.ellipse(30, 3, 1, 1, cobalt); m.rect(62, 3, 22, 2, leaf); m.rect(64, 3, 18, 1, 0x58c890)
+    }
+
+    /// Books, boxes and stockings, in the front corner of a room: 42 × 39.
+    private static func shelf(_ room: Int) -> Pixmap {
+        made(42, 39) { m in
+            let c = room == 1 ? coral : sun, books = [cobalt, coral, sun, leaf, rose, plum, cream]
+            m.rect(1, 3, 40, 34, c); m.rect(1, 3, 40, 2, Pixmap.mix(c, 0xffffff, 0.45))
+            for (r, y) in [6, 16, 26].enumerated() {
+                m.rect(3, y, 36, 9, Pixmap.mix(c, night, 0.65))
+                var x = 4, i = r * 5 + room
+                while x < 34 {
+                    if i % 6 == 4 { m.ellipse(x + 3, y + 5, 3, 3, books[(i + 2) % 7]); x += 9 }
+                    else { let w = 2 + i % 3, h = 6 + i % 3; m.rect(x, y + 9 - h, w, h, books[i % 7]); x += w + 1 }
+                    i += 1
                 }
             }
+            m.rect(6, 1, 5, 2, 0x58c890); m.rect(28, 0, 7, 3, rose)
+            if OfficeChristmas.isOn { OfficeChristmas.stockings(m, 6, 25) }
         }
     }
 
-    private static func cushion(_ room: Int, _ first: Bool) -> Pixmap {
-        let c = first ? themes[room - 1].rug : 0x5b86c9
-        return made(20, 14) { m in
-            m.soft(1, 3, 18, 9, Pixmap.mix(c, 0x201030, 0.25)); m.soft(1, 2, 18, 7, c); m.rect(4, 3, 9, 1, Pixmap.mix(c, 0xffffff, 0.4)); m.rect(9, 5, 2, 1, Pixmap.mix(c, 0x201030, 0.4))
+    /// A sofa from the side, its seat to the right (or left): 32 × 78, without its front arm.
+    private static func couch(_ mirrored: Bool) -> Pixmap {
+        let c = mirrored ? cobalt : coral, deep = Pixmap.mix(c, 0x201030, 0.3), light = Pixmap.mix(c, 0xffffff, 0.25)
+        let m = made(32, 78) { m in
+            m.soft(1, 1, 30, 14, deep); m.soft(1, 1, 30, 11, c); m.rect(4, 2, 24, 1, light) // the far arm
+            m.rect(1, 10, 11, 62, deep); m.soft(1, 6, 10, 62, c); m.rect(3, 8, 2, 56, light) // the back
+            for y in [16, 42] { m.soft(10, y, 21, 26, deep); m.soft(10, y, 21, 23, light); m.rect(12, y + 1, 17, 1, 0xffffff, 0.5) }
+            m.soft(9, 20, 6, 13, mirrored ? sun : leaf); m.rect(10, 26, 4, 1, cream)
+        }
+        guard mirrored else { return m }
+        let out = Pixmap(32, 78)
+        out.blit(m, 0, 0, flipped: true)
+        return out
+    }
+    private static let couchArm = made(32, 14) { m in
+        m.soft(1, 1, 30, 12, 0x8a2a3a); m.soft(1, 1, 30, 10, night); m.rect(4, 2, 24, 1, 0x5b58a0); m.rect(3, 11, 4, 2, sun); m.rect(25, 11, 4, 2, sun)
+    }
+
+    private static func pouf(_ c: Int) -> Pixmap {
+        made(20, 17) { m in
+            m.soft(1, 3, 18, 12, Pixmap.mix(c, 0x201030, 0.28)); m.soft(1, 1, 18, 11, c)
+            for x in [5, 10, 14] { m.rect(x, 2, 1, 11, Pixmap.mix(c, 0x201030, 0.18)) }
+            m.rect(5, 2, 9, 1, 0xffffff, 0.5)
         }
     }
 
-    private static func porch(_ room: Int) -> Pixmap {
-        let m = Pixmap(74, 19), c = themes[room - 1].wall
-        m.rect(0, 0, 74, 19, ink); m.rect(0, 1, 74, 4, 0xfff4e0); m.rect(0, 6, 74, 12, Pixmap.mix(c, 0x5a2a20, 0.14))
-        for x in stride(from: 0, to: 74, by: 9) { m.rect(x, 6, 1, 12, 0x5a2a20, 0.35) }
-        m.rect(0, 6, 74, 2, 0x5a2a20, 0.25); m.rect(0, 16, 74, 2, 0x5a2a20, 0.3)
-        if OfficeChristmas.isOn { OfficeChristmas.wreath(m, 37, 11, 5, 14) }
-        return m
+    /// 50 × 28: a round table with magazines, a bowl and a candle.
+    private static let lowTable = made(50, 28) { m in
+        for x in [10, 24, 37] { m.rect(x, 16, 3, 10, night) }
+        m.ellipse(25, 13, 24, 10, 0xd9cdbb); m.ellipse(25, 11, 24, 10, 0xfffaf0)
+        m.rect(8, 8, 12, 8, cobalt); m.rect(9, 9, 10, 6, sun); m.ellipse(14, 12, 2, 2, coral); m.rect(12, 6, 11, 7, rose); m.rect(13, 8, 6, 1, night)
+        m.ellipse(35, 12, 6, 4, leaf); m.ellipse(35, 11, 5, 2, 0x12694e); for (x, c) in [(32, coral), (35, sun), (37, coral)] { m.rect(x, 9, 2, 2, c) }
+        m.rect(26, 3, 3, 7, cream); m.rect(27, 1, 1, 2, sun)
+    }
+
+    private static let signpost = made(38, 36) { m in
+        m.rect(17, 14, 4, 21, wood); m.rect(17, 14, 1, 21, woodLight)
+        m.soft(1, 3, 35, 13, woodLight); m.rect(2, 13, 33, 2, wood); m.text("ROOM 3", 7, 6, 0x4a2a1c)
+    }
+
+    /// The boat's far side, its benches and its mast with lights: 156 × 34. The people sit in front of it.
+    private static let boatInside = made(156, 34) { m in
+        for x in 0 ..< 154 { let q = abs(Double(x) - 77) / 77, up = Int(7 * q * q * q); m.rect(1 + x, 9 - up, 1, 24 + up - Int(6 * q), 0x6e4228); m.rect(1 + x, 9 - up, 1, 3, cream) }
+        m.rect(8, 16, 138, 5, woodLight); m.rect(8, 20, 138, 1, wood)
+        m.rect(18, 27, 118, 4, woodLight)
+    }
+    /// Its near side, striped, with a string of lights: 156 × 27.
+    private static let boatSide = made(156, 27) { m in
+        for x in 0 ..< 154 {
+            let q = abs(Double(x) - 77) / 77, up = Int(9 * q * q * q), low = Int(9 * q * q * q * q)
+            for y in 9 - up ..< 26 - low { m.rect(1 + x, y, 1, 1, y < 12 - up ? cream : y < 19 - up / 2 ? coral : cobalt) }
+        }
+        for i in 0 ..< 4 { m.ellipse(38 + i * 27, 16, 3, 3, cream); m.ellipse(38 + i * 27, 16, 2, 2, i % 2 == 0 ? sun : night) }
+        if OfficeChristmas.isOn { for i in 0 ..< 17 { m.rect(8 + i * 9 - 1, 10 + (i % 2) * 2 - (i < 2 || i > 14 ? 3 : 0), 2, 2, OfficeChristmas.bulbColours[i % 4]) } }
     }
 
     private static func fronds(_ m: Pixmap, _ cx: Int, _ cy: Int, _ length: Int) {
@@ -304,17 +472,6 @@ enum IslandScenery {
         return flipped
     }
 
-    private static let pot = made(24, 40) { m in
-        fronds(m, 12, 16, 11); m.rect(11, 16, 2, 13, 0x8a5a34)
-        m.rect(6, 27, 12, 10, 0x4b8fbf); m.rect(6, 27, 12, 2, 0x8cc7e8); m.rect(6, 32, 12, 1, 0xfff4e0)
-    }
-
-    private static let fishTank = made(24, 39) { m in
-        m.rect(2, 25, 20, 12, 0x8a5a34); m.rect(2, 25, 20, 2, 0xc98f56); m.rect(11, 28, 2, 9, 0x6e4228)
-        m.rect(2, 10, 20, 15, 0x7fd4e8); m.rect(2, 10, 20, 2, 0xe2f8ff); m.rect(2, 22, 20, 3, 0xf2d79c)
-        m.rect(6, 15, 4, 3, 0xff8a3d); m.rect(5, 15, 1, 3, 0xffb46b); m.rect(14, 18, 4, 2, 0xffd84d); m.rect(17, 13, 1, 9, 0x3f9a58); m.rect(8, 19, 1, 3, 0x3f9a58)
-    }
-
     /// A glass water jug with lemon slices, on a stool: 14 × 39, like the coffee machine beside it.
     private static let jug = made(14, 39) { m in
         m.soft(2, 6, 10, 18, 0xd8f3ff); m.rect(3, 11, 8, 12, 0x7fd0f0); m.rect(4, 8, 1, 12, 0xffffff); m.rect(3, 4, 8, 3, 0xc98f56)
@@ -328,26 +485,6 @@ enum IslandScenery {
         m.soft(1, 7, 12, 17, 0xd9484f); m.rect(2, 7, 10, 1, 0xff8a86); m.rect(3, 9, 5, 2, 0x22284a); m.rect(10, 9, 1, 2, 0x7dffb0)
         m.rect(3, 13, 8, 9, 0x3a2430); m.rect(6, 13, 2, 3, 0xc4d2dc); m.rect(5, 18, 4, 4, 0xfff4e0); m.rect(1, 22, 12, 2, 0x8c99b8)
         m.rect(1, 25, 12, 12, 0x8a5a34); m.rect(1, 25, 12, 2, 0xc98f56); m.rect(3, 29, 8, 6, 0x6e4228); m.rect(7, 31, 1, 2, 0xe9d9b0)
-    }
-
-    /// A small guitar leaning on its stand.
-    private static let guitar = made(24, 39) { m in
-        m.rect(10, 3, 5, 4, 0x6e4228); m.rect(11, 7, 3, 14, 0x8a5a34); m.ellipse(12, 22, 6, 4, 0xd98a3d); m.ellipse(12, 29, 8, 6, 0xd98a3d); m.ellipse(12, 27, 3, 2, 0x4a2a1c)
-        m.rect(12, 7, 1, 25, 0xfff4e0); m.rect(9, 32, 7, 1, 0x4a2a1c); m.rect(5, 35, 3, 2, 0x4a2a1c); m.rect(16, 35, 3, 2, 0x4a2a1c)
-    }
-
-    private static let boards = made(24, 39) { m in
-        for (x, c, s) in [(2, 0xe8505b, 0xfff4e0), (9, 0x3fb0c8, 0xffe08a), (16, 0xffc24d, 0xe8505b)] {
-            m.rect(x + 2, 3, 2, 1, c); m.rect(x + 1, 4, 4, 2, c); m.rect(x, 6, 6, 27, c); m.rect(x + 1, 33, 4, 3, c); m.rect(x + 3, 5, 1, 30, s)
-        }
-    }
-
-    private static let shells = made(24, 39) { m in
-        m.rect(2, 8, 20, 29, 0x8a5a34); m.rect(2, 8, 20, 2, 0xc98f56)
-        for y in [12, 20, 28] { m.rect(4, y, 16, 7, 0x5f3722) }
-        m.soft(5, 14, 5, 5, 0xffb3a1); m.rect(7, 15, 1, 3, 0xe8745a); m.rect(13, 13, 4, 6, 0xfff4e0); m.rect(14, 12, 2, 1, 0xfff4e0)
-        m.rect(5, 23, 3, 4, 0xe8505b); m.rect(9, 22, 3, 5, 0x3fb0c8); m.rect(13, 23, 5, 4, 0xffd873)
-        m.soft(6, 30, 6, 5, 0x9ff0d0); m.rect(14, 30, 4, 5, 0xc98f56)
     }
 
     private static let hammock = made(52, 40) { m in
@@ -391,12 +528,6 @@ enum IslandScenery {
         for x in stride(from: 1, to: 48, by: 3) { m.rect(x, 14, 2, 3, 0xd1a955) }
     }
 
-    private static let coolBox = made(44, 36) { m in
-        m.rect(2, 14, 26, 20, 0x3fa0c8); m.rect(2, 14, 26, 6, 0xfff4e0); m.rect(12, 12, 6, 2, 0xc4d2dc); m.rect(4, 23, 22, 2, 0x7fd0ea); m.rect(13, 20, 4, 3, 0xc4d2dc)
-        // A bucket and spade
-        m.rect(32, 24, 9, 10, 0xffc24d); m.rect(31, 23, 11, 2, 0xe09a3a); m.rect(38, 14, 1, 10, 0xe9d9b0); m.rect(36, 13, 5, 2, 0xe8505b)
-    }
-
     // MARK: Moving things
 
     static func clouds(_ m: Pixmap, _ sky: IslandSky, _ t: Double) {
@@ -414,28 +545,28 @@ enum IslandScenery {
         }
     }
 
-    /// Water drawing up the sand and back, with a jetty and a boat.
-    /// `swimmers` are drawn in the water, under the jetty and the boat.
+    /// Water drawing up the sand and back, with a pier.
+    /// `swimmers` are drawn in the water, under the pier.
     static func sea(_ m: Pixmap, _ sky: IslandSky, _ t: Double, swimmers: () -> Void = {}) {
         for x in stride(from: 0, to: width, by: 2) {
             let d = Double(x), line = shore(x) - 3 + Int(3.5 * sin(t * 0.9 + d * 0.012) + 1.5 * sin(t * 1.7 + d * 0.05))
             m.rect(x, line - 3, 2, 3, beach.damp, 0.6)
             m.rect(x, line, 2, height - line, sky.sea)
             m.rect(x, line, 2, 2, 0xffffff); m.rect(x, line + 6 + Int(1.5 * sin(t + d * 0.04)), 2, 1, 0xffffff, 0.4)
-            if (x / 2 * 7 + Int(t * 2)) % 41 < 5 { m.rect(x, 420 + x / 2 % 3, 2, 1, 0xffffff, 0.35) }
+            if (x / 2 * 7 + Int(t * 2)) % 41 < 5 { m.rect(x, 464 + x / 2 % 3, 2, 1, 0xffffff, 0.35) }
         }
         for i in 0 ..< 7 { // glints beside the house
             let y = 92 + i * 17, s = Int(3 * sin(t + Double(i)))
             m.rect(5 + s + i % 3 * 4, y, 9, 1, 0xffffff, 0.45); m.rect(604 + s - i % 3 * 3, y + 6, 9, 1, 0xffffff, 0.45)
         }
         swimmers()
-        // Jetty
-        for k in 0 ..< 7 { m.rect(452, 398 + k * 5, 26, 5, ink); m.rect(453, 398 + k * 5, 24, 4, k % 2 == 0 ? woodLight : 0xb98050) }
-        // Boat, tugging at its rope
-        let y = 410 + Int((1.6 * sin(t * 1.3)).rounded()), x = 536 + Int((1.5 * sin(t * 0.5)).rounded())
-        m.rect(477, 409, x - 476, 1, 0xe9d9b0)
-        m.soft(x, y, 46, 14, ink); m.rect(x + 2, y + 1, 42, 5, 0xfff4e0); m.rect(x + 3, y + 6, 40, 5, 0xe8505b); m.rect(x + 5, y + 2, 36, 3, 0x8a5a34)
-        m.rect(x + 14, y + 1, 4, 4, woodLight); m.rect(x + 28, y + 1, 4, 4, woodLight); m.rect(x + 2, y + 12, 42, 1, 0xffffff, 0.6)
+        // Pier
+        let pier = OfficePlan.pier, px = pier.x + left, py = pier.y + top
+        for x in [px - 2, px + pier.w - 2] { for y in stride(from: py + 14, to: py + 52, by: 18) { m.rect(x, y, 4, 9, woodDark); m.rect(x, y, 4, 2, OfficeChristmas.isOn ? 0xffffff : woodLight) } }
+        for k in 0 ..< 10 { m.rect(px, py + k * 5, pier.w, 5, ink); m.rect(px + 1, py + k * 5, pier.w - 2, 4, k % 2 == 0 ? woodLight : 0xb98050) }
+        // The boat's rope
+        let by = OfficePlan.boat.y + top + 48 + OfficeStore.bob(t)
+        for i in 0 ... 22 { m.rect(px + pier.w - 1 + i, py + 40 + Int(3 * sin(Double(i) / 22 * .pi)) + (by - py - 40) * i / 22, 1, 1, 0xe9d9b0) }
     }
 
     private static let crab = [["#.......#", "##.o.o.##", ".#######.", "..#####..", ".#.#.#.#."], ["##.....##", ".#.o.o.#.", ".#######.", "..#####..", "#.#...#.#"]]
@@ -451,13 +582,13 @@ enum IslandScenery {
         let lap = t.truncatingRemainder(dividingBy: 60), way = lap < 30 ? lap : 60 - lap
         let dash = (way / 3).rounded(.down) * 3 + min(1.2, way.truncatingRemainder(dividingBy: 3)) * 2.5
         let moving = way.truncatingRemainder(dividingBy: 3) < 1.2
-        let cx = 90 + Int(dash * 11)
-        m.rect(cx, 345, 9, 1, beach.shade, 0.3)
-        stamp(crab[moving ? Int(t * 10) % 2 : 0], cx, 340, false, ["#": 0xe8503f, "o": 0x2a1a24])
+        let cx = 40 + Int(dash * 5)
+        m.rect(cx, 366, 9, 1, beach.shade, 0.3)
+        stamp(crab[moving ? Int(t * 10) % 2 : 0], cx, 361, false, ["#": 0xe8503f, "o": 0x2a1a24])
         // The turtle takes its time.
-        let slow = t.truncatingRemainder(dividingBy: 240), tx = 330 + Int(slow < 120 ? slow * 0.6 : (240 - slow) * 0.6)
-        m.rect(tx, 333, 13, 1, beach.shade, 0.3)
-        stamp(turtle, tx, 328, slow >= 120, ["g": 0x4f9d55, "G": 0x8fd07a, "s": 0xb9c97a, "o": 0x2a1a24])
+        let slow = t.truncatingRemainder(dividingBy: 240), tx = 410 + Int(slow < 120 ? slow * 0.6 : (240 - slow) * 0.6)
+        m.rect(tx, 331, 13, 1, beach.shade, 0.3)
+        stamp(turtle, tx, 326, slow >= 120, ["g": 0x4f9d55, "G": 0x8fd07a, "s": 0xb9c97a, "o": 0x2a1a24])
     }
 
     static func gulls(_ m: Pixmap, _ sky: IslandSky, _ t: Double) {

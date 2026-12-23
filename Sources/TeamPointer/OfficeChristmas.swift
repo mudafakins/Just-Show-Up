@@ -48,11 +48,20 @@ enum OfficeChristmas {
         m.rect(x - 3, low - 1, 3, 3, red); m.rect(x + 1, low - 1, 3, 3, red); m.rect(x, low, 1, 2, redDark)
     }
 
-    /// Three stockings under the television shelf.
-    static func stockings(_ m: Pixmap, _ x: Int) {
+    /// Three stockings hanging side by side.
+    static func stockings(_ m: Pixmap, _ x: Int, _ y: Int) {
         for (i, c) in [red, green, red].enumerated() {
-            let at = x + 122 + i * 13
-            m.rect(at - 1, 48, 8, 8, ink); m.rect(at, 49, 4, 2, 0xffffff); m.rect(at, 51, 4, 4, c); m.rect(at + 4, 53, 2, 2, c); m.rect(at + 4, 48, 3, 4, IslandScenery.themes[i].wall)
+            let at = x + i * 11
+            m.rect(at - 1, y, 6, 9, ink); m.rect(at + 5, y + 4, 3, 5, ink); m.rect(at, y, 4, 3, 0xffffff); m.rect(at, y + 3, 4, 5, c); m.rect(at + 4, y + 5, 3, 3, c)
+        }
+    }
+
+    /// Greenery in swags along the top of a wall.
+    static func garland(_ m: Pixmap, _ x: Int, _ wide: Int) {
+        for i in 0 ..< wide {
+            let sag = Int(4 * abs(sin(Double(i) / Double(wide) * .pi * 6)))
+            m.rect(x + i, 4 + sag, 1, 3, i % 3 == 0 ? greenLight : i % 3 == 1 ? green : greenDark)
+            if i % 11 == 5 { m.rect(x + i - 1, 6 + sag, 2, 2, i % 2 == 0 ? red : gold) }
         }
     }
 
@@ -153,7 +162,7 @@ enum OfficeChristmas {
         for right in [false, true] {
             for (i, y) in stride(from: 30, to: 182, by: 11).enumerated() {
                 let trunk = 16 + Int(9 * sin(Double(y) / 190 * 1.7)) + i % 3 * 3
-                all.append((right ? 566 + 56 - trunk : trunk - 2, (right ? 132 : 118) + 34 + y - 0))
+                all.append((right ? 566 + 56 - trunk : trunk - 2, (right ? 120 : 106) + 34 + y))
             }
         }
         return all

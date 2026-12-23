@@ -39,11 +39,12 @@ extension OfficePlan {
     /// Where to stand to decorate a room's tree, best first.
     static func treeSpots(_ room: Int) -> [CGPoint] {
         let x = Double(left(room))
-        return room == 3 ? [CGPoint(x: x + 98, y: 238), CGPoint(x: x + 98, y: 222)] : [CGPoint(x: x + 164, y: 204), CGPoint(x: x + 148, y: 204)]
+        return room == 3 ? [CGPoint(x: 178, y: 282), CGPoint(x: 178, y: 266)] : [CGPoint(x: x + 250, y: 194), CGPoint(x: x + 234, y: 194)]
     }
+    /// The tree's top left corner.
+    static func tree(_ room: Int) -> (x: Int, y: Int) { room == 3 ? (184, 247) : (left(room) + 244, 193) }
     static func isTree(_ p: CGPoint) -> Int? {
-        guard OfficeChristmas.isOn, p.y >= 205, p.y < 245 else { return nil }
-        return (1 ... 3).first { let x = p.x - Double(left($0)) - ($0 == 3 ? 104 : 154); return x >= 0 && x < 24 }
+        OfficeChristmas.isOn ? (1 ... 3).first { isIn(Block(x: tree($0).x, y: tree($0).y, w: 24, h: 40), p) } : nil
     }
 }
 

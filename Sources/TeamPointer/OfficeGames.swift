@@ -1,15 +1,15 @@
 import AppKit
 import SwiftUI
 
-// The games in the office's rooms. Each room has a coin on a stand and a small tennis
-// court; Room 1 has four in a row (OfficeFour.swift) and Room 2 darts (OfficeDarts.swift): click one, walk there, and the game opens over
+// The games in the office's rooms. Room 1 has a coin on a stand, Room 2 four in a row
+// (OfficeFour.swift) and darts (OfficeDarts.swift), and Room 3 a tennis court in the snow: click one, walk there, and the game opens over
 // the office. Coin and tennis themselves (Games.swift, Tennis.swift) still travel over the
 // call, so everyone in the room can play or watch, older versions included.
 
 enum OfficeGame: String, CaseIterable, Hashable {
     case coin, tennis, four, darts
 
-    static func all(in room: Int) -> [OfficeGame] { [.coin, .tennis] + (room == 1 ? [.four] : room == 2 ? [.darts] : []) }
+    static func all(in room: Int) -> [OfficeGame] { room == 1 ? [.coin] : room == 2 ? [.four, .darts] : room == 3 ? [.tennis] : [] }
 
     var title: String {
         switch self {
@@ -23,21 +23,22 @@ enum OfficeGame: String, CaseIterable, Hashable {
     /// Where people stand: the two players' ends first, then room to watch. From the room's left edge.
     private var places: [(x: Double, y: Double)] {
         switch self {
-        case .coin: [(58, 76), (30, 76)]
-        case .tennis: [(110, 140), (170, 140), (128, 154), (152, 154)]
-        case .four: [(20, 144), (70, 144), (36, 154), (60, 154)]
-        case .darts: [(62, 146), (76, 146)]
+        case .coin: [(82, 230), (54, 230)]
+        case .tennis: [(280, 362), (280, 266), (206, 290), (206, 310)]
+        case .four: [(58, 230), (118, 230), (78, 210), (98, 210)]
+        case .darts: [(42, 110), (58, 110)]
         }
     }
     func spots(_ room: Int) -> [CGPoint] { places.map { CGPoint(x: Double(OfficePlan.left(room)) + $0.x, y: $0.y) } }
 
     /// `x` from the room's left edge.
     static func at(_ x: Double, _ y: Double, _ room: Int) -> OfficeGame? {
-        if x >= 36, x < 52, y >= 50, y < 79 { return .coin }
-        if x >= 115, x < 165, y >= 126, y < 149 { return .tennis }
-        if room == 1, x >= 28, x < 62, y >= 118, y < 150 { return .four }
-        if room == 2, x >= 14, x < 38, y >= 108, y < 149 { return .darts }
-        return nil
+        switch room {
+        case 1: x >= 60 && x < 76 && y >= 200 && y < 233 ? .coin : nil
+        case 2: x >= 66 && x < 111 && y >= 186 && y < 233 ? .four : x >= 20 && x < 68 && y >= 9 && y < 58 ? .darts : nil
+        case 3: y >= 270 && y < 360 && abs(x - 280) < 44 + (y - 270) * 0.22 ? .tennis : nil
+        default: nil
+        }
     }
 
     /// Someone standing at a table's end looks at it.
@@ -46,9 +47,12 @@ enum OfficeGame: String, CaseIterable, Hashable {
         if OfficePlan.treeSpots(room).contains(where: { hypot($0.x - p.x, $0.y - p.y) < 1.5 }) { return room == 3 ? .right : .down }
         for game in all(in: room) {
             for (i, s) in game.spots(room).enumerated() where hypot(s.x - p.x, s.y - p.y) < 1.5 {
-                if game == .darts { return .left }
-                if i > 1 { return .up }
-                return (i == 0) == (game == .coin) ? .left : .right
+                switch game {
+                case .darts: return .up
+                case .coin: return i == 0 ? .left : .right
+                case .tennis: return [.up, .down, .right, .right][i]
+                case .four: return [.right, .left, .down, .down][i]
+                }
             }
         }
         return nil
@@ -150,20 +154,12 @@ struct OfficeGameView: View {
 enum OfficeGameArt {
     private static let ink = 0x2a1a24
 
-    /// Lies flat on the floor: 50 × 23.
-    static let court: Pixmap = {
-        let m = Pixmap(50, 23)
-        m.rect(1, 1, 48, 21, 0x3f8f58); m.rect(4, 3, 42, 17, 0x57ad6c)
-        for (x, y, w, h) in [(4, 3, 42, 1), (4, 19, 42, 1), (4, 3, 1, 17), (45, 3, 1, 17), (4, 6, 42, 1), (4, 16, 42, 1), (14, 6, 1, 11), (35, 6, 1, 11), (14, 11, 22, 1)] { m.rect(x, y, w, h, 0xf2fff4) }
-        return m.outlined(ink)
-    }()
-
-    /// 4 × 25, standing across the court.
+    /// Across the court in the snow: 112 × 16.
     static let net: Pixmap = {
-        let m = Pixmap(4, 25)
-        for y in 4 ..< 21 { m.rect(1, y, 2, 1, y % 2 == 0 ? 0xffffff : 0xb9c6cc) }
-        m.rect(0, 0, 4, 6, ink); m.rect(1, 1, 2, 4, 0xf0d060)
-        m.rect(0, 18, 4, 7, ink); m.rect(1, 19, 2, 5, 0xf0d060)
+        let m = Pixmap(112, 16)
+        for y in 3 ..< 13 { for x in 3 ..< 109 where (x + y) % 2 == 0 { m.rect(x, y, 1, 1, 0xf4f8ff) } }
+        m.rect(3, 2, 106, 2, 0xffffff); m.rect(55, 3, 2, 11, 0xffffff)
+        for x in [0, 108] { m.rect(x, 0, 4, 16, ink); m.rect(x + 1, 1, 2, 14, 0xffc53d) }
         return m
     }()
 
@@ -175,34 +171,33 @@ enum OfficeGameArt {
         return m.outlined(ink)
     }()
 
-    /// 34 × 32: a table with the game standing on it; the discs are drawn live.
+    /// 46 × 44: a big one that stands on the floor; the discs are drawn live.
     static let fourTable: Pixmap = {
-        let m = Pixmap(34, 32)
-        m.rect(4, 23, 3, 8, 0x6e4228); m.rect(27, 23, 3, 8, 0x6e4228)
-        m.soft(1, 18, 32, 7, 0xa5673c); m.rect(3, 18, 28, 2, 0xc98a58); m.rect(1, 23, 32, 2, 0x7d4a2b)
-        m.rect(6, 1, 22, 18, 0xd9a566); m.rect(6, 1, 22, 1, 0xf4cf94); m.rect(5, 17, 3, 3, 0x7d4a2b); m.rect(26, 17, 3, 3, 0x7d4a2b)
+        let m = Pixmap(46, 44), c = 0x2f55d4
+        for x in [3, 38] { m.rect(x, 30, 5, 12, 0xffc53d); m.rect(x - 2, 40, 9, 3, 0xffc53d) }
+        m.soft(1, 1, 44, 36, c); m.rect(3, 1, 40, 1, 0x7fa6ff); m.rect(1, 34, 44, 3, 0x20409f)
         return m.outlined(ink)
     }()
     static func fourLive(_ m: Pixmap, _ x: Int, _ top: Int, _ g: FourGame, waiting one: Bool, _ t: Double) {
         for c in 0 ..< FourGame.columns { for r in 0 ..< FourGame.rows {
             let won = g.line.contains { $0.c == c && $0.r == r } && Int(t * 3) % 2 == 0
-            m.rect(x + 7 + c * 3, top + 3 + (FourGame.rows - 1 - r) * 5 / 2, 2, 2, r < g.stacks[c].count ? (won ? 0xffffff : g.stacks[c][r] == 0 ? 0xf0524e : 0x2fb8a6) : 0x4a2a1c)
+            m.rect(x + 3 + c * 6, top + 3 + (FourGame.rows - 1 - r) * 5, 4, 4, r < g.stacks[c].count ? (won ? 0xffffff : g.stacks[c][r] == 0 ? 0xf2543d : 0xffc53d) : 0x16245c)
         } }
-        if one { waiting(m, x + 17, top - 13, 0xff6b66, t) }
+        if one { waiting(m, x + 23, top - 13, 0xff6b66, t) }
     }
 
-    /// 24 × 41: a dartboard on a wooden stand.
+    /// 48 × 48: a dartboard on the wall, in a round surround.
     static let darts: Pixmap = {
-        let m = Pixmap(24, 41)
-        m.rect(4, 22, 2, 17, 0x8a5a34); m.rect(18, 22, 2, 17, 0x8a5a34); m.rect(4, 30, 16, 2, 0x6e4228); m.rect(2, 38, 6, 2, 0x6e4228); m.rect(16, 38, 6, 2, 0x6e4228)
-        m.ellipse(12, 12, 11, 11, 0x2b2530); m.ellipse(12, 12, 9, 9, 0xf2e6c8)
-        for y in 3 ..< 22 { for x in 3 ..< 22 {
-            let dx = Double(x - 12), dy = Double(y - 12), d = hypot(dx, dy)
-            guard d <= 9.2, Int((atan2(dy, dx) + .pi) / (.pi / 6) + 0.5) % 2 == 0 else { continue }
-            m.rect(x, y, 1, 1, d > 8 ? 0xe0404a : 0x3a3440)
+        let m = Pixmap(48, 48)
+        m.ellipse(24, 24, 23, 23, 0xffc53d); m.ellipse(24, 24, 20, 20, 0x1c1a3a); m.ellipse(24, 24, 17, 17, 0xf2e6c8)
+        for y in 6 ..< 43 { for x in 6 ..< 43 {
+            let dx = Double(x - 24) + 0.5, dy = Double(y - 24) + 0.5, d = hypot(dx, dy)
+            guard d <= 17 else { continue }
+            let odd = Int((atan2(dy, dx) + .pi) / (.pi / 10) + 0.5) % 2 == 0, ring = d > 15 || (d > 8.5 && d < 10.5)
+            if ring { m.rect(x, y, 1, 1, odd ? 0xe0404a : 0x3f9c60) } else if odd { m.rect(x, y, 1, 1, 0x3a3440) }
         } }
-        m.ellipse(12, 12, 2, 2, 0x3f9c60); m.rect(12, 12, 1, 1, 0xe0404a)
-        m.rect(15, 7, 2, 1, 0xffb03a); m.rect(17, 6, 2, 1, 0xffffff)
+        m.ellipse(24, 24, 3, 3, 0x3f9c60); m.rect(23, 23, 2, 2, 0xe0404a)
+        m.rect(29, 16, 3, 1, 0xffb03a); m.rect(32, 14, 2, 2, 0xffffff)
         return m.outlined(ink)
     }()
 
@@ -220,15 +215,15 @@ enum OfficeGameArt {
         if wide > 2 { m.rect(cx - 1, cy - 2, 1, 4, 0x7f8ba0); m.rect(cx - 2, cy - 3, 2, 1, 0xffffff) }
     }
 
-    /// The match going on in my room, small: the ball and the score, or a bouncing ball while one waits.
-    static func tennisLive(_ m: Pixmap, _ x: Int, _ top: Int, _ g: TennisGame, _ t: Double) {
+    /// The match going on in Room 3, on its court: the ball and the score, or a bouncing ball while one waits.
+    static func tennisLive(_ m: Pixmap, _ g: TennisGame, _ t: Double) {
         if g.a != nil, g.b != nil {
-            score(m, x + 25, top - 12, g.scoreA, g.scoreB)
+            score(m, 280, 280, g.scoreA, g.scoreB)
             if g.phase == .playing || g.phase == .serving {
-                let along = min(1.1, max(-0.1, g.ball.y / Court.length)), side = min(9, max(-9, g.ball.x * 16))
-                m.rect(x + 4 + Int(along * 41), top + 11 + Int(side) - Int(g.ball.z * 14), 2, 2, 0xe6ff4d)
+                let along = min(1.1, max(-0.1, g.ball.y / Court.length)), y = 356 - along * 84, x = 280 + g.ball.x * 2 * (42 + (y - 272) * 0.23)
+                m.rect(Int(x) - 1, Int(y), 3, 1, 0x0a2030, 0.4); m.rect(Int(x) - 1, Int(y - g.ball.z * 22) - 3, 3, 3, 0xe6ff4d)
             }
-        } else if g.a != nil || g.b != nil { waiting(m, x + 25, top - 13, 0xe6ff4d, t) }
+        } else if g.a != nil || g.b != nil { waiting(m, 280, 278, 0xe6ff4d, t) }
     }
 
     private static func score(_ m: Pixmap, _ cx: Int, _ y: Int, _ a: Int, _ b: Int) {

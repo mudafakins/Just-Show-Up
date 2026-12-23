@@ -156,7 +156,8 @@ struct RooftopRun {
 
 @MainActor
 extension OfficeStore {
-    static let arcadeSpot = CGPoint(x: OfficePlan.left(3) + 14, y: 221)
+    static let arcadeSpot = CGPoint(x: OfficePlan.left(2) + 94, y: 110)
+    static func isAtArcade(_ p: CGPoint) -> Bool { abs(p.x - arcadeSpot.x) < 16 && abs(p.y - arcadeSpot.y) < 4 }
     /// The team's best, and whose it is.
     var arcadeBest: (score: Int, name: String?)? {
         best("arcade")
@@ -165,7 +166,7 @@ extension OfficeStore {
         play.records[key].map { r in (Int(r.v[0]), r.who == myID() ? "you" : r.who.flatMap { walkers[$0]?.person.name }) }
     }
     var someoneAtArcade: Bool {
-        walkers.values.contains { $0.person.room == 3 && !$0.isWalking && abs($0.position.x - Self.arcadeSpot.x) < 9 && abs($0.position.y - Self.arcadeSpot.y) < 4 }
+        walkers.values.contains { $0.person.room == 2 && !$0.isWalking && Self.isAtArcade($0.position) }
     }
 
     func arcadePress() {

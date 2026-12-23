@@ -28,16 +28,17 @@ enum PetKind: String, CaseIterable, Hashable {
         func rooms(_ all: [(Int, Double, Double, Double)]) -> [Haunt] { all.map { Haunt(point: CGPoint(x: Double(OfficePlan.left($0.0)) + $0.1, y: $0.2), lift: $0.3) } }
         switch kind {
         case .dog:
-            return (1 ... 3).flatMap { rooms([($0, 90, 226, 0), ($0, 90, 140, 0), ($0, 30, 150, 0)]) }
-                + [(280, 296), (60, 336), (236, 306), (330, 316), (390, 346), (460, 312)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
-        case .cat: // mostly desks
-            return (1 ... 3).flatMap { rooms([($0, 44, 130, 23), ($0, 44, 204, 23), ($0, 136, 204, 23), ($0, 70, 232, 0)]) } + [Haunt(point: CGPoint(x: 316, y: 304)), Haunt(point: CGPoint(x: 150, y: 312))]
+            return rooms([(1, 170, 220, 0), (1, 30, 150, 0), (1, 242, 118, 0), (2, 136, 214, 0), (2, 30, 154, 0), (2, 150, 114, 0)])
+                + [(110, 302), (206, 346), (358, 346), (418, 306), (544, 314), (120, 354)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
+        case .cat: // mostly on top of things
+            // The paper cabinets, the plotter, and Room 2's low table.
+            return rooms([(1, 158, 102, 26), (1, 214, 102, 26), (1, 46, 100, 35), (1, 100, 206, 0), (2, 136, 176, 14), (2, 126, 176, 14), (2, 160, 214, 0)]) + [Haunt(point: CGPoint(x: 398, y: 314)), Haunt(point: CGPoint(x: 118, y: 306))]
         case .penguin:
-            return (1 ... 3).flatMap { rooms([($0, 104, 226, 0)]) } + [(490, 318), (90, 318), (350, 336), (214, 336), (532, 326), (410, 318)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
-        case .parrot: // the music players, shelves, the arcade, the drinks hut, the cool box and the snowman
-            return (1 ... 3).flatMap { rooms([($0, 90, 86, 36)]) } + rooms([(1, 140, 244, 37), (2, 140, 244, 37), (3, 15, 244, 37)])
-                + [Haunt(point: CGPoint(x: 26, y: 298), lift: 44), Haunt(point: CGPoint(x: 434, y: 292), lift: 35), Haunt(point: CGPoint(x: 528, y: 298), lift: 33)]
-                + (OfficeChristmas.isOn ? [Haunt(point: CGPoint(x: 128, y: 298), lift: 34)] : [])
+            return rooms([(1, 154, 214, 0), (2, 126, 110, 0)]) + [(440, 310), (38, 310), (358, 354), (206, 322), (530, 310), (170, 298)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
+        case .parrot: // the hoop, shelves, the arcade, the drinks hut, the music player, the signpost and the snowman
+            return rooms([(1, 90, 102, 66), (1, 212, 232, 37), (2, 94, 99, 40), (2, 196, 232, 37), (2, 222, 232, 37)])
+                + [Haunt(point: CGPoint(x: 26, y: 286), lift: 44), Haunt(point: CGPoint(x: 363, y: 331), lift: 35), Haunt(point: CGPoint(x: 369, y: 297), lift: 34)]
+                + (OfficeChristmas.isOn ? [Haunt(point: CGPoint(x: 96, y: 286), lift: 34)] : [])
         case .ray: return []
         }
     }
@@ -51,7 +52,7 @@ enum PetKind: String, CaseIterable, Hashable {
         switch self {
         case .dog, .cat, .penguin: OfficePlan.isOpen(p)
         case .parrot: OfficePlan.isOpen(p) || haunts.contains { $0.point == p }
-        case .ray: p.x <= CGFloat(OfficePlan.width) && p.y >= 290 && p.y <= 390
+        case .ray: p.x <= CGFloat(OfficePlan.width) && p.y >= 290 && p.y <= 410
         }
     }
 }
@@ -83,7 +84,7 @@ extension OfficeStore {
     var petsAbout: [PetKind] { play.onlyDog ? [.dog] : PetKind.allCases }
 
     func pet(_ kind: PetKind) -> OfficePet { play.pets[kind] ?? OfficePet() }
-    func petZone(_ kind: PetKind) -> Int { kind == .ray ? 0 : OfficePlan.clickedRoom(pet(kind).position) }
+    func petZone(_ kind: PetKind) -> Int { kind == .ray ? (myRoom == 0 ? 0 : 3) : OfficePlan.clickedRoom(pet(kind).position) }
     func petFollows(_ kind: PetKind) -> UUID? { play.records[kind.rawValue]?.who.flatMap { walkers[$0] == nil ? nil : $0 } }
     private func slot(_ t: Double) -> Int { Int(t / OfficePet.slotSeconds) }
 
@@ -91,8 +92,10 @@ extension OfficeStore {
     private func holdPet(_ kind: PetKind, act: Int, who: UUID?) {
         var p = pet(kind).position
         if kind == .ray { p = CGPoint(x: min(540, max(20, p.x)), y: 0); p.y = Self.bay(p.x) }
-        else if !kind.allows(p) { p = OfficePlan.nearestOpen(p) ?? kind.haunts[0].point }
-        change(kind.rawValue, [Double(slot(lastStep.timeIntervalSinceReferenceDate) + 1), p.x.rounded(), p.y.rounded(), Double(act)], who: who)
+        // Rounded first: beside furniture that can tip it into a place others wouldn't accept.
+        p = CGPoint(x: p.x.rounded(), y: p.y.rounded())
+        if !kind.allows(p) { p = OfficePlan.nearestOpen(p) ?? kind.haunts[0].point }
+        change(kind.rawValue, [Double(slot(lastStep.timeIntervalSinceReferenceDate) + 1), p.x, p.y, Double(act)], who: who)
     }
 
     func meetPet(_ kind: PetKind) {
@@ -101,8 +104,9 @@ extension OfficeStore {
         prompt = .pet(kind)
         play.petPlan = nil
         let p = pet(kind).position
-        if kind == .ray { // from the sand right above it
-            if abs(p.x - w.position.x) > 20 || w.position.y < 338, let spot = OfficePlan.nearestOpen(CGPoint(x: min(520, max(40, p.x)), y: 350), clear: true) { walkMe(to: spot) }
+        if kind == .ray { // from the snow right above it, or from the boat
+            if w.person.room == 0 { return }
+            if abs(p.x - w.position.x) > 20 || w.position.y < OfficePlan.shore(p.x) - 36, let spot = OfficePlan.nearestOpen(CGPoint(x: min(520, max(40, p.x)), y: OfficePlan.shore(p.x) - 16), clear: true) { walkMe(to: spot) }
             return
         }
         guard hypot(p.x - w.position.x, p.y - w.position.y) > 26 else { return }
@@ -131,7 +135,7 @@ extension OfficeStore {
         if petZone(kind) != w.person.room { play.petPlan = nil; return }
         guard w.path.isEmpty else { return }
         play.petPlan = nil
-        let near = kind == .ray ? abs(p.x - w.position.x) < 44 && w.position.y > 300 : hypot(p.x - w.position.x, p.y - w.position.y) < 46
+        let near = kind == .ray ? w.person.room == 0 || (abs(p.x - w.position.x) < 44 && w.position.y > 290) : hypot(p.x - w.position.x, p.y - w.position.y) < 46
         guard near else { say("The \(kind.name) wandered off"); return }
         holdPet(kind, act: act, who: petFollows(kind))
         if act == 1 { OfficeSounds.greet(kind) } else { OfficeSounds.munch() }
@@ -234,13 +238,13 @@ extension OfficeStore {
 
     // The ray's way round: along the beach, up the water on the right, behind the island where
     // nobody sees it, and down the left.
-    private static func bay(_ x: Double) -> Double { Double(min(377, IslandScenery.shoreLine(Int(x) + IslandScenery.left) + 14 - IslandScenery.top)) }
+    private static func bay(_ x: Double) -> Double { min(394, OfficePlan.shore(x) + 16) }
     private static func rayRound(_ t: Double) -> (at: CGPoint, along: Int, away: Bool) {
         let s = t.truncatingRemainder(dividingBy: 92)
         if s < 58 { let x = -60 + s / 58 * 680; return (CGPoint(x: x, y: bay(x)), 0, false) }
         if s >= 63, s < 73 { return (CGPoint(x: 580, y: 150 - (s - 63) * 9.5), -1, false) }
         if s >= 79, s < 89 { return (CGPoint(x: -20, y: 55 + (s - 79) * 9.5), 1, false) }
-        return (CGPoint(x: -60, y: 330), 0, true)
+        return (CGPoint(x: -60, y: 340), 0, true)
     }
 
     private func moveRay(_ t: Double, _ dt: Double, fresh: Bool) {
@@ -287,8 +291,7 @@ extension OfficeStore {
     func petAt(_ p: CGPoint) -> PetKind? {
         petsAbout.reversed().first { kind in
             let at = pet(kind).position
-            // Clicks out at sea land on the plan's last row.
-            if kind == .ray { return pet(kind).along == 0 && !pet(kind).isAway && abs(p.x - at.x) < 13 && abs(p.y - min(Double(OfficePlan.height) - 1, at.y)) < 9 }
+            if kind == .ray { return pet(kind).along == 0 && !pet(kind).isAway && abs(p.x - at.x) < 13 && abs(p.y - at.y) < 9 }
             let y = at.y - pet(kind).lift
             return abs(p.x - at.x) < 10 && p.y > y - 17 && p.y < y + 3
         }

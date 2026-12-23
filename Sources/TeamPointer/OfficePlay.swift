@@ -46,8 +46,8 @@ enum OfficePrompt: Equatable {
 enum OfficeScreen: Equatable { case board(Int), arcade, game(OfficeGame, Int) }
 
 extension OfficeBall {
-    /// The floor under a room's hoop, which hangs on the wall over the music player.
-    static func hoop(_ room: Int) -> CGPoint { CGPoint(x: OfficePlan.left(room) + 90, y: 90) }
+    /// The floor under the hoop, which hangs on Room 1's wall.
+    static func hoop(_ room: Int) -> CGPoint { CGPoint(x: OfficePlan.left(room) + 90, y: 106) }
     static let rimHeight = 45.0
     static func shotTime(_ from: CGPoint, _ room: Int) -> Double { 0.45 + hypot(from.x - hoop(room).x, from.y - hoop(room).y) / 330 }
 
@@ -81,8 +81,6 @@ struct OfficePlayState {
     var pets: [PetKind: OfficePet] = [:]
     /// Pet (1) or feed (2) it once I'm there.
     var petPlan: (kind: PetKind, act: Int)?
-    /// Which music player the bar is about.
-    var musicZone = 0
     var noteUntil = 0.0
     /// How strong each room's party lights are now, 0 to 1.
     var party = [0.0, 0, 0, 0]
@@ -182,7 +180,7 @@ extension OfficeStore {
     }
 
     private func playMusic(_ t: Double, _ dt: Double) {
-        let on = tune(in: myRoom), quiet = isMusicMuted || !Sounds.isEnabled || myID() == nil
+        let on = myRoom == 3 ? tune(in: 3) : (tune: 0, started: 0), quiet = isMusicMuted || !Sounds.isEnabled || myID() == nil
         let talking = myRoom > 0 && walkers.values.contains { $0.person.room == myRoom && $0.person.talking }
         music.play(quiet ? 0 : on.tune, started: on.started, now: t, talking: talking, dt: dt)
     }
@@ -235,7 +233,7 @@ extension OfficeStore {
         movePets(t, dt, fresh: fresh)
         moveSnow(t)
         playMusic(t, dt)
-        for room in 1 ... 3 {
+        for room in OfficePlan.indoors {
             let on = isOn(.party, room) && walkers.values.contains { $0.person.room == room }
             play.party[room] = fresh ? (on ? 1 : 0) : min(1, max(0, play.party[room] + (on ? dt : -dt) * 2))
         }
@@ -244,43 +242,38 @@ extension OfficeStore {
         // Whoever or whatever the bar is about has gone elsewhere.
         switch prompt {
         case .pet(let kind) where petZone(kind) != w.person.room: prompt = nil
-        case .music where play.musicZone != w.person.room: prompt = nil
+        case .music where w.person.room != 3: prompt = nil
         case .tree(let room) where room != w.person.room: prompt = nil
         default: break
         }
         switch screen {
         case .board(let room) where room != w.person.room: screen = nil
-        case .arcade where w.person.room != 3: screen = nil
+        case .arcade where w.person.room != 2: screen = nil
         case .game(_, let room) where room != w.person.room: screen = nil
         default: break
         }
         // A seat is only mine while the board is open.
-        if screen != .game(.four, 1) { leaveFour() }
+        if screen != .game(.four, 2) { leaveFour() }
         carryOutPetPlan(w)
     }
 
     // MARK: What the pointer is on
 
-    /// Where the music players stand: the beach's, then each room's under its sign.
-    static let musicSpots = [CGPoint(x: 434, y: 290)] + (1 ... 3).map { CGPoint(x: OfficePlan.left($0) + 90, y: 84) }
-
     func playThing(at p: CGPoint) -> OfficeThing? {
+        func on(_ x: Int, _ y: Int, _ w: Int, _ h: Int) -> Bool { OfficePlan.isIn(.init(x: x, y: y, w: w, h: h), p) }
         if let kind = petAt(p) { return .pet(kind) }
-        for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
-        if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
-        if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
+        for act in OfficeActivity.allCases where act.isHit(p, from: myRoom) { return .relax(act) }
+        if on(350, 294, 26, 37) { return .music(3) }
         for room in 1 ... 3 { if let game = OfficeGame.at(p.x - Double(OfficePlan.left(room)), p.y, room) { return .game(game, room) } }
         if let room = OfficePlan.isTree(p) { return .tree(room) }
-        guard p.y < 86 else { return nil }
-        for room in 1 ... 3 {
-            let x = p.x - Double(OfficePlan.left(room))
-            if x >= 78, x < 102, p.y >= 50 { return .music(room) }
-            if x >= 77, x < 103, p.y >= 21 { return .hoop(room) }
-            guard p.y < 78 else { continue }
-            if x >= 0, x < 15, p.y >= 34 { return .lamp(room) }
-            if x >= 164, x < 181, p.y >= 34 { return .fan(room) }
-            if x >= 103, x < 113, p.y < 36 { return .party(room) }
-            if x >= 112, x < 172, p.y >= 8, p.y < 47 { return .board(room) }
+        for room in OfficePlan.indoors {
+            let x = OfficePlan.left(room), board = OfficePlan.board(room)
+            if room == 1, on(x + 76, 37, 28, 32) { return .hoop(1) }
+            if room == 2, on(x + 82, 58, 24, 40) { return .arcade }
+            if on(x, 50, 15, 45) { return .lamp(room) }
+            if on(x + 255, 50, 18, 45) { return .fan(room) }
+            if on(OfficePlan.mirrorBall(room) - 6, 0, 12, 36) { return .party(room) }
+            if on(board.x - 3, board.y - 3, board.w + 6, board.h + 6) { return .board(room) }
         }
         return nil
     }
@@ -320,7 +313,7 @@ struct OfficePromptBar: View {
                     choice("🐾", mine ? kind.uncall : kind.call) { office.callPet(kind) }
                 case .tree: OfficeTreeChoices()
                 case .music:
-                    let on = office.tune(in: office.play.musicZone).tune
+                    let on = office.tune(in: 3).tune
                     ForEach(OfficeTune.all.indices, id: \.self) { i in
                         choice(OfficeTune.all[i].emoji, OfficeTune.all[i].name, on: on == i + 1) { office.putOn(i + 1) }
                     }

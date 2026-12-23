@@ -2,11 +2,11 @@ import Foundation
 
 // Things to do in the virtual office: get a drink, pass a ball round, lie down, and
 // react. Each person says what they're doing in their own office message; only the balls
-// are shared, one for each room and one for the beach.
+// are shared, one for each room.
 
 /// Something in the office you can click.
 enum OfficeThing: Hashable {
-    /// The water in a room, or the beach's coconuts.
+    /// The water in a room, or Room 3's coconuts.
     case drink(Int)
     /// A room's coffee machine.
     case coffee(Int)
@@ -15,9 +15,9 @@ enum OfficeThing: Hashable {
     case person(UUID)
     /// Someone to throw a snowball at, and a room's Christmas tree: see OfficeFestive.swift.
     case snowball(UUID), tree(Int)
-    /// A deck chair to doze in, by its number in `OfficePlan.spots(0)`.
+    /// A deck chair to doze in, by its number in `OfficePlan.spots(3)`.
     case seat(Int)
-    /// Room 3's daybed, or the hammock on the island.
+    /// Room 3's hammock.
     case bed
     // See OfficePlay.swift
     case lamp(Int), party(Int), fan(Int)
@@ -26,7 +26,7 @@ enum OfficeThing: Hashable {
     /// A room's basketball hoop.
     case hoop(Int)
     case pet(PetKind)
-    /// A room's whiteboard, a room's music player (0 is the beach's), and room 3's arcade machine.
+    /// A room's whiteboard, Room 3's music player, and Room 2's arcade machine.
     case board(Int), music(Int), arcade
     /// See OfficeRelax.swift
     case relax(OfficeActivity)
@@ -91,31 +91,31 @@ struct OfficeBall {
 }
 
 extension OfficePlan {
-    static func ballHome(_ zone: Int) -> CGPoint { zone == 0 ? CGPoint(x: 100, y: 344) : CGPoint(x: left(zone) + (zone == 3 ? 78 : 118), y: 234) }
-    static let bed = CGPoint(x: left(3) + 154, y: 232)
+    static func ballHome(_ zone: Int) -> CGPoint {
+        zone == 0 ? CGPoint(x: 390, y: 402) : zone == 3 ? CGPoint(x: 206, y: 358) : CGPoint(x: left(zone) + (zone == 1 ? 108 : 98), y: zone == 1 ? 218 : 206)
+    }
+    /// The hammock.
+    static let bed = CGPoint(x: 532, y: 288)
 
     /// Where to stand for a drink, best first.
     static func drinkSpots(_ zone: Int) -> [CGPoint] {
-        zone == 0 ? [CGPoint(x: 58, y: 290), CGPoint(x: 58, y: 306)] : [CGPoint(x: left(zone) + 58, y: 238), CGPoint(x: left(zone) + 58, y: 224)]
+        zone == 3 ? [CGPoint(x: 58, y: 278), CGPoint(x: 58, y: 294)] : [CGPoint(x: left(zone) + 38, y: 226), CGPoint(x: left(zone) + 38, y: 210)]
     }
 
     static func atDrinks(_ p: CGPoint, _ zone: Int) -> Bool { drinkSpots(zone).contains { hypot($0.x - p.x, $0.y - p.y) < 2 } }
 
     static func isDrinks(_ p: CGPoint) -> Int? {
-        if p.y >= 250 { return p.x < 50 && p.y < 298 ? 0 : nil }
-        guard p.y >= 206, p.y < 246 else { return nil }
-        return (1 ... 3).first { p.x >= CGFloat(left($0) + 37) && p.x < CGFloat(left($0) + 50) }
+        if isIn(Block(x: 0, y: 240, w: 50, h: 46), p) { return 3 }
+        return indoors.first { isIn(Block(x: left($0) + 17, y: 194, w: 14, h: 40), p) }
     }
-    static func isCoffee(_ p: CGPoint) -> Int? {
-        guard p.y >= 206, p.y < 246 else { return nil }
-        return (1 ... 3).first { p.x >= CGFloat(left($0) + 25) && p.x < CGFloat(left($0) + 37) }
-    }
+    static func isCoffee(_ p: CGPoint) -> Int? { indoors.first { isIn(Block(x: left($0) + 3, y: 194, w: 14, h: 40), p) } }
 
-    static func isBed(_ p: CGPoint) -> Bool { p.x >= bed.x - 25 && p.x < bed.x + 26 && p.y >= 208 && p.y < 246 }
-    /// Which sofa (or row of deck chairs) a point is on.
-    static func sofa(at p: CGPoint) -> Int? {
-        sofas.firstIndex { p.x >= CGFloat($0.0 - 3) && p.x < CGFloat($0.0 + 69) && p.y >= CGFloat($0.1 - 6) && p.y < CGFloat($0.1 + 24) }
-    }
+    static func isBed(_ p: CGPoint) -> Bool { isIn(Block(x: 506, y: 262, w: 52, h: 40), p) }
+    /// Which row of deck chairs a point is on.
+    static func sofa(at p: CGPoint) -> Int? { sofas.firstIndex { isIn(Block(x: $0.0 - 3, y: $0.1 - 6, w: 72, h: 30), p) } }
+
+    /// Where a room's mirror ball hangs.
+    static func mirrorBall(_ room: Int) -> Int { left(room) + (room == 1 ? 114 : 122) }
 }
 
 /// Quiet, and only on my own Mac.

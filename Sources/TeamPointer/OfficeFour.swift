@@ -48,12 +48,12 @@ extension OfficeStore {
 
     /// Who sits on a side: they have to be in the room.
     func fourSeat(_ side: Int) -> UUID? {
-        play.records["four\(side == 0 ? "A" : "B")"]?.who.flatMap { walkers[$0]?.person.room == 1 ? $0 : nil }
+        play.records["four\(side == 0 ? "A" : "B")"]?.who.flatMap { walkers[$0]?.person.room == 2 ? $0 : nil }
     }
     var myFourSide: Int? { myID().flatMap { me in [0, 1].first { fourSeat($0) == me } } }
 
     func sitAtFour() {
-        guard let me = myID(), myRoom == 1, myFourSide == nil, let side = [0, 1].first(where: { fourSeat($0) == nil }) else { return }
+        guard let me = myID(), myRoom == 2, myFourSide == nil, let side = [0, 1].first(where: { fourSeat($0) == nil }) else { return }
         // A game nobody is playing, or a finished one, makes room for a new one.
         if four.isOver || (fourSeat(1 - side) == nil && !four.moves.isEmpty) { newFour() }
         change("four\(side == 0 ? "A" : "B")", [1], who: me)
@@ -73,7 +73,7 @@ extension OfficeStore {
     /// The board changed, by me or a teammate.
     func fourMoved() {
         play.fourSince = clock.timeIntervalSinceReferenceDate
-        guard screen == .game(.four, 1), !four.moves.isEmpty else { return }
+        guard screen == .game(.four, 2), !four.moves.isEmpty else { return }
         soundsDue.append((play.fourSince + 0.3, { OfficeSounds.click() }))
         if four.winner != nil { soundsDue.append((play.fourSince + 0.5, { OfficeSounds.cheer() })) }
     }

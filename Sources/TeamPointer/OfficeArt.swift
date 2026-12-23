@@ -124,60 +124,104 @@ final class Pixmap {
     }
 }
 
-/// Where everything stands, in picture pixels. Room 0 is the beach.
+/// Where everything stands, in picture pixels: two rooms side by side, the beach in front
+/// of them, which is Room 3, and a boat on the water (0) for people in no room.
 enum OfficePlan {
-    static let width = 560, height = 360
-    static let roomWidth = 180, wallHeight = 56, floorEnd = 262
-    static func left(_ room: Int) -> Int { 5 + (room - 1) * 185 }
-    static func center(_ room: Int) -> Int { left(room) + 90 }
+    static let width = 560, height = 424
+    static let roomWidth = 272, wallHeight = 72, floorEnd = 250
+    /// The rooms with walls.
+    static let indoors = 1 ... 2
+    /// The beach is measured from the plan's own edge.
+    static func left(_ room: Int) -> Int { indoors.contains(room) ? 5 + (room - 1) * 278 : 0 }
+    static func center(_ room: Int) -> Int { left(room) + 136 }
 
     struct Block { let x: Int, y: Int, w: Int, h: Int }
-    static let deskSize = (w: 68, h: 32)
-    /// Four two-seat desks in each room: top-left corners, from the room's left edge.
-    static let desks = [(10, 94), (102, 94), (10, 168), (102, 168)]
-    static let sofas = [(150, 284), (344, 284)]
+    /// Room 1's big shared table, from the room's left edge.
+    static let table = Block(x: 50, y: 134, w: 172, h: 34)
+    static let tableSeats = [74, 112, 160, 198]
+    /// Room 2's: two sofas facing each other, with a low table between and poufs behind it.
+    static let couches = [Block(x: 48, y: 126, w: 30, h: 60), Block(x: 194, y: 126, w: 30, h: 60)]
+    static let lowTable = Block(x: 112, y: 152, w: 48, h: 20)
+    static let poufs = [118, 154]
+    /// The rows of deck chairs on the beach.
+    static let sofas = [(60, 318), (434, 276)]
     static let sofaWidth = 66
+    static let pier = Block(x: 374, y: 364, w: 28, h: 50)
+    static let boat = Block(x: 422, y: 352, w: 156, h: 68)
+    /// The way through the wall between the rooms.
+    static let archway = (from: 114, to: 162)
 
-    struct Spot { let point: CGPoint; let atDesk: Bool; let sits: Bool }
+    /// Where a room's board hangs, for drawings.
+    static func board(_ room: Int) -> Block { Block(x: left(room) + (room == 1 ? 154 : 146), y: 9, w: 94, h: 55) }
 
-    /// Places for people in a room: chairs first, then standing room.
-    static func spots(_ room: Int) -> [Spot] {
-        if room == 0 {
-            let sofa = sofas.flatMap { s in [11, 33, 55].map { Spot(point: CGPoint(x: s.0 + $0, y: s.1 + 19), atDesk: false, sits: true) } }
-            let stand = [(56, 322), (240, 334), (320, 334), (505, 322), (120, 342), (440, 342), (280, 316), (200, 346), (360, 346), (520, 344)]
-            return sofa + stand.map { Spot(point: CGPoint(x: $0.0, y: $0.1), atDesk: false, sits: false) }
+    struct Spot { let point: CGPoint; let atDesk: Bool; let sits: Bool; var faces = OfficeFacing.down }
+
+    /// How many of a room's seats are taken first: those that show faces, or leave elbow room.
+    static func bestSeats(_ room: Int) -> Int { [5, 4, 6, 6][room] }
+
+    /// Places for people in a room: seats first, then standing room.
+    static func spots(_ room: Int) -> [Spot] { all[room] }
+    private static let all: [[Spot]] = (0 ... 3).map { room in
+        func seat(_ x: Int, _ y: Int, desk: Bool = false, _ faces: OfficeFacing = .down) -> Spot { Spot(point: CGPoint(x: left(room) + x, y: y), atDesk: desk, sits: true, faces: faces) }
+        func stand(_ all: [(Int, Int)]) -> [Spot] { all.map { Spot(point: CGPoint(x: left(room) + $0.0, y: $0.1), atDesk: false, sits: false) } }
+        switch room {
+        case 0:
+            return [(438, 388), (492, 388), (546, 388), (479, 402), (533, 402), (452, 402), (506, 402), (558, 402), (465, 388), (519, 388)].map { seat($0.0, $0.1) }
+                + stand([(386, 402), (394, 398), (380, 398)])
+        case 1:
+            return tableSeats.map { seat($0, table.y - 2, desk: true) } + tableSeats.map { seat($0, 180, .up) }
+                + stand([(110, 206), (166, 206), (118, 114), (30, 178), (238, 178), (200, 206)])
+        case 2:
+            return [seat(66, 146, .right), seat(206, 146, .left), seat(poufs[0], 138), seat(poufs[1], 138), seat(66, 172, .right), seat(206, 172, .left)]
+                + stand([(150, 106), (186, 106), (110, 198), (166, 198), (30, 154), (238, 154)])
+        default:
+            return sofas.flatMap { s in [11, 33, 55].map { seat(s.0 + $0, s.1 + 19) } }
+                + stand([(120, 298), (398, 306), (422, 322), (38, 306), (206, 330), (358, 350), (60, 354), (546, 314), (150, 298), (238, 358)])
         }
-        let x = left(room)
-        let chairs = desks.flatMap { d in [17, 51].map { Spot(point: CGPoint(x: x + d.0 + $0, y: d.1 - 2), atDesk: true, sits: true) } }
-        let stand = [(70, 224), (110, 224), (90, 150), (50, 150), (130, 150), (90, 236)]
-        return chairs + stand.map { Spot(point: CGPoint(x: x + $0.0, y: $0.1), atDesk: false, sits: false) }
     }
 
-    /// The room a point is in: 1–3, 0 for the beach, nil in a doorway.
+    /// The room a point is in: 1 to 3, 0 for the boat and the end of the pier, nil in a doorway
+    /// or further up the pier.
     static func room(at p: CGPoint) -> Int? {
-        if p.y > 266 { return 0 }
-        if p.y > 242 { return nil }
-        return clickedRoom(p)
+        if isBoat(p) { return 0 }
+        if isPier(p) { return p.y > 396 ? 0 : nil }
+        if p.y > 254 { return 3 }
+        return p.y > 232 ? nil : clickedRoom(p)
     }
 
     /// The same without doorways, for clicks.
-    static func clickedRoom(_ p: CGPoint) -> Int {
-        p.y >= CGFloat(floorEnd) ? 0 : min(3, max(1, Int((p.x - 2) / 185) + 1))
+    static func clickedRoom(_ p: CGPoint) -> Int { p.y >= CGFloat(floorEnd) ? (isBoat(p) ? 0 : 3) : p.x < 280 ? 1 : 2 }
+
+    static func isIn(_ b: Block, _ p: CGPoint) -> Bool { p.x >= CGFloat(b.x) && p.x < CGFloat(b.x + b.w) && p.y >= CGFloat(b.y) && p.y < CGFloat(b.y + b.h) }
+    static func isBoat(_ p: CGPoint) -> Bool { isIn(boat, p) }
+    static func isPier(_ p: CGPoint) -> Bool { isIn(pier, p) && p.y >= 370 }
+
+    /// Where the snow ends and the water begins: a bay on the right, for the boat.
+    static func shore(_ x: Double) -> Double {
+        let q = min(1, max(0, (x - 392) / 50)), bay = 34 * q * q * (3 - 2 * q)
+        return 378 - bay - 50 * pow(min(1.05, abs(x - 280) / 312), 14)
     }
+    static func isSea(_ p: CGPoint) -> Bool { p.y > shore(p.x) - 5 && !isBoat(p) && !isPier(p) }
 
     /// What feet can't cross.
     static let blocks: [Block] = {
-        var b = [Block(x: 0, y: 0, w: width, h: wallHeight + 3), Block(x: 0, y: 355, w: width, h: 5)]
-        for wall in 0 ... 3 { b.append(Block(x: wall * 185, y: 0, w: 5, h: floorEnd)) }
-        for room in 1 ... 3 {
+        var b = [Block(x: 0, y: 0, w: width, h: wallHeight + 3), Block(x: 0, y: 0, w: 5, h: floorEnd), Block(x: 555, y: 0, w: 5, h: floorEnd),
+                 Block(x: 277, y: 0, w: 6, h: archway.from), Block(x: 277, y: archway.to, w: 6, h: floorEnd - archway.to)]
+        for room in indoors {
             let x = left(room)
-            b += desks.map { Block(x: x + $0.0, y: $0.1, w: deskSize.w, h: deskSize.h) }
-            // The front wall, either side of the doorway.
-            b += [Block(x: x, y: 247, w: 74, h: 15), Block(x: x + 106, y: 247, w: 74, h: 15)]
-            b += [Block(x: x + 2, y: 226, w: 46, h: 18), Block(x: x + 132, y: 226, w: 46, h: 18)]
+            // The front wall, either side of the doorway, and what stands along it.
+            b += [Block(x: x, y: 235, w: 120, h: 15), Block(x: x + 152, y: 235, w: 120, h: 15)]
+            b += [Block(x: x, y: 214, w: 30, h: 21), Block(x: x + (room == 1 ? 196 : 176), y: 214, w: room == 1 ? 76 : 96, h: 21)]
         }
+        let x1 = left(1), x2 = left(2)
+        b += [Block(x: x1 + table.x, y: table.y, w: table.w, h: 52), Block(x: x1 + 20, y: 72, w: 52, h: 24), Block(x: x1 + 138, y: 72, w: 96, h: 26)]
+        b += (couches + [lowTable]).map { Block(x: x2 + $0.x, y: $0.y, w: $0.w, h: $0.h) }
+        b.append(Block(x: x2 + 82, y: 72, w: 24, h: 25))
+        // The beach
         b += sofas.map { Block(x: $0.0 - 3, y: $0.1 + 4, w: sofaWidth + 6, h: 17) }
-        b += [Block(x: 4, y: 268, w: 44, h: 28), Block(x: 512, y: 268, w: 44, h: 28), Block(x: 0, y: 0, w: 1, h: height), Block(x: width - 1, y: 0, w: 1, h: height)]
+        b += [Block(x: 4, y: 256, w: 44, h: 28), Block(x: 0, y: 0, w: 1, h: height), Block(x: width - 1, y: 0, w: 1, h: height)]
+        // The water, but for the pier
+        b += [Block(x: 0, y: 367, w: 372, h: 57), Block(x: 0, y: 356, w: 26, h: 20), Block(x: 404, y: 336, w: 156, h: 88), Block(x: 524, y: 320, w: 36, h: 20), Block(x: 372, y: 410, w: 32, h: 14)]
         return b
     }()
 

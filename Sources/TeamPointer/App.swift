@@ -444,19 +444,19 @@ extension AppDelegate {
             office.roster = { people }
             office.sayHi = {}
             office.savesChoices = false
-            office.play.petStays = CGPoint(x: 460, y: 312); office.play.onlyDog = true
+            office.play.petStays = CGPoint(x: 418, y: 306); office.play.onlyDog = true
             office.join = { joins.append($0); people[0].room = $0 }
             office.leave = { joins.append(0); people[0].room = 0 }
 
-            // Every seat and standing spot can be reached from the beach without crossing furniture.
+            // Every seat and standing spot can be reached from the beach without crossing furniture; the boat's from the pier.
             var bad = 0
             for room in 0 ... 3 {
                 for spot in OfficePlan.spots(room) {
-                    var at = CGPoint(x: 280, y: 316)
+                    var at = CGPoint(x: 206, y: 330)
                     let way = OfficePlan.path(from: at, to: spot.point)
                     for (n, p) in way.enumerated() {
                         let last = n == way.count - 1
-                        if !(last ? hypot(p.x - at.x, p.y - at.y) < 24 || OfficePlan.clearLine(at, p) : OfficePlan.clearLine(at, p)) { bad += 1 }
+                        if !(last ? hypot(p.x - at.x, p.y - at.y) < (room == 0 ? 190 : 24) || OfficePlan.clearLine(at, p) : OfficePlan.clearLine(at, p)) { bad += 1 }
                         at = p
                     }
                     if at != spot.point { bad += 1 }
@@ -486,30 +486,55 @@ extension AppDelegate {
             run(1)
             check("walking, not jumping", office.walkers[id(2)]?.isWalking == true)
             run(9)
-            check("arrived in room 3", office.walkers[id(2)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true)
+            check("arrived on the beach, Room 3", office.walkers[id(2)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true)
+            check("whoever is in no room sits in the boat", [7, 8, 9].allSatisfy { office.walkers[id($0)].map { $0.isSeated && OfficePlan.isBoat($0.position) } == true })
+            // Ten in the boat at once, each on a seat of their own.
+            let some = people
+            for n in 10 ... 16 { people.append(OfficePerson(id: id(n), name: "Guest \(n)", shirt: 0x4d8dff + n * 0x1100, room: 0)) }
+            run(14)
+            let aboard = people.filter { $0.room == 0 }.compactMap { office.walkers[$0.id] }.filter { $0.isSeated && OfficePlan.isBoat($0.position) }
+            check("ten fit in the boat, nobody on another's seat", aboard.count == 10 && Set(aboard.map { "\($0.position)" }).count == 10)
+            if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("boat-full.png")) }
+            people = some; run(1)
 
             // Me: out of my chair with the keys, through the door, onto the beach.
-            office.click(CGPoint(x: 95, y: 215)); run(5)
-            check("click on the floor walks there", office.walkers[id(1)].map { hypot($0.position.x - 95, $0.position.y - 215) < 3 } == true && joins.isEmpty)
-            office.key(.down, down: true); run(1.2); office.key(.down, down: false); run(0.5)
-            check("walking out of the door leaves the room", joins == [0] && people[0].room == 0)
-            office.key(.up, down: true); run(1.2); office.key(.up, down: false); run(0.5)
-            check("walking back in joins it", joins == [0, 1])
+            office.click(CGPoint(x: 141, y: 214)); run(5)
+            check("click on the floor walks there", office.walkers[id(1)].map { hypot($0.position.x - 141, $0.position.y - 214) < 3 } == true && joins.isEmpty)
+            office.key(.down, down: true); run(0.8); office.key(.down, down: false); run(0.5)
+            check("walking out of the door goes to Room 3", joins == [3] && people[0].room == 3)
+            office.key(.up, down: true); run(1.0); office.key(.up, down: false); run(0.5)
+            check("walking back in joins Room 1", joins == [3, 1])
             office.key(.left, down: true); run(4); office.key(.left, down: false)
-            check("walls stop me", office.walkers[id(1)].map { OfficePlan.isOpen($0.position) && $0.position.x > 5 } == true && joins == [0, 1])
-            office.click(CGPoint(x: 280, y: 90)); run(8)
+            check("walls stop me", office.walkers[id(1)].map { OfficePlan.isOpen($0.position) && $0.position.x > 5 } == true && joins == [3, 1])
+            // Through the archway into the other room, without going outside.
+            office.click(CGPoint(x: 250, y: 140)); run(6)
+            office.key(.right, down: true); run(0.9); office.key(.right, down: false); run(0.3)
+            check("the archway leads to Room 2", joins == [3, 1, 2] && people[0].room == 2)
+            // Down the pier into the boat, and out of it again.
+            office.click(CGPoint(x: 390, y: 356)); run(9)
+            check("clicking the snow joins Room 3", joins == [3, 1, 2, 3])
+            office.key(.down, down: true); run(1); office.key(.down, down: false); run(4)
+            check("the end of the pier leaves the call, and I sit in the boat", joins == [3, 1, 2, 3, 0] && office.walkers[id(1)].map { $0.isSeated && OfficePlan.isBoat($0.position) } == true && office.myTarget == nil)
+            office.key(.up, down: true); run(0.3); office.key(.up, down: false); run(4)
+            check("a tap of a key in the boat joins nothing", joins.count == 5 && office.walkers[id(1)]?.isSeated == true)
+            office.click(CGPoint(x: 440, y: 380)); run(1)
+            check("nor does clicking in the boat", joins.count == 5)
+            people[0].room = 1; run(9); office.click(CGPoint(x: 500, y: 404)); run(12)
+            check("clicking the boat leaves the room for it", joins == [3, 1, 2, 3, 0, 0] && office.walkers[id(1)].map { $0.isSeated && OfficePlan.isBoat($0.position) } == true)
+            joins = [0, 1]; people[0].room = 1; run(9)
+            office.click(CGPoint(x: 316, y: 112)); run(8)
             check("clicking room 2 joins it once", joins == [0, 1, 2] && office.walkers[id(1)].map { OfficePlan.room(at: $0.position) == 2 } == true)
             // Joining from the main panel instead: my old spot is forgotten.
             people[0].room = 3; run(9)
-            check("moved by the panel: I walk to a chair in room 3", office.walkers[id(1)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true && office.myTarget == nil)
+            check("moved by the panel: I walk to a chair in Room 3", office.walkers[id(1)].map { OfficePlan.room(at: $0.position) == 3 && $0.isSeated } == true && office.myTarget == nil)
 
             // A teammate's shared spot, sent as the app sends it; and nonsense is ignored.
-            let sent = try! JSONEncoder().encode(OfficeSignal(kind: "me", from: id(5), x: 280, y: 215, talking: true))
+            let sent = try! JSONEncoder().encode(OfficeSignal(kind: "me", from: id(5), x: 380, y: 215, talking: true))
             people[4].target = try! JSONDecoder().decode(OfficeSignal.self, from: sent).target
             run(6)
-            check("teammate walks to the spot they sent", office.walkers[id(5)].map { hypot($0.position.x - 280, $0.position.y - 215) < 2 } == true)
+            check("teammate walks to the spot they sent", office.walkers[id(5)].map { hypot($0.position.x - 380, $0.position.y - 215) < 2 } == true)
             check("off-map spot ignored", OfficeSignal(kind: "me", from: id(5), x: 9999, y: -4).target == nil)
-            people[4].target = CGPoint(x: 280, y: 20); run(6)
+            people[4].target = CGPoint(x: 380, y: 20); run(6)
             check("spot inside a wall ignored", office.walkers[id(5)]?.isSeated == true)
             people += (20 ..< 34).map { OfficePerson(id: id($0), name: "P\($0)", shirt: 0x4d8dff, room: 2) }
             run(12)
@@ -547,25 +572,25 @@ extension AppDelegate {
             both(9)
             joins = []
             let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2))
-            fun("the balls lie on open floor", (0 ... 3).allSatisfy { OfficePlan.isOpen(OfficePlan.ballHome($0)) && OfficePlan.room(at: OfficePlan.ballHome($0)) == $0 && OfficePlan.isFree(OfficePlan.ballHome($0)) })
-            fun("drinks can be reached", (0 ... 3).allSatisfy { z in OfficePlan.drinkSpots(z).allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == z } })
-            office.click(CGPoint(x: l2 + 37, y: 225)); both(1)
+            fun("the balls lie on open floor", (1 ... 3).allSatisfy { OfficePlan.isOpen(OfficePlan.ballHome($0)) && OfficePlan.room(at: OfficePlan.ballHome($0)) == $0 && OfficePlan.isFree(OfficePlan.ballHome($0)) })
+            fun("drinks can be reached", (1 ... 3).allSatisfy { z in OfficePlan.drinkSpots(z).allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == z } })
+            office.click(CGPoint(x: l2 + 24, y: 212)); both(1)
             fun("the water in a room I'm not in does nothing", joins.isEmpty && people[0].room == 1 && office.myDrink == nil)
-            office.click(CGPoint(x: l1 + 37, y: 225)); both(9)
+            office.click(CGPoint(x: l1 + 24, y: 212)); both(9)
             fun("I walk over and get water; my teammate sees the cup", office.myDrink == "water" && mate.walkers[id(1)]?.person.drink == "water" && OfficePlan.atDrinks(office.walkers[id(1)]!.position, 1))
             both(OfficeStore.drinkSeconds)
             fun("the cup is finished in the end", office.myDrink == nil)
-            office.click(CGPoint(x: l1 + 31, y: 225)); both(5)
+            office.click(CGPoint(x: l1 + 10, y: 212)); both(5)
             fun("a coffee from the machine, seen by my teammate", office.myDrink == "mug" && mate.walkers[id(1)]?.person.drink == "mug")
 
-            office.click(CGPoint(x: l1 + 118, y: 229)); both(8)
+            office.click(CGPoint(x: l1 + 108, y: 213)); both(8)
             fun("I pick up the ball on both screens", office.isHoldingBall && mate.balls[1].holder == id(1) && mine == 1)
             let him = office.walkers[id(2)]!.position
             fun("pointing at a teammate offers a throw", office.thing(at: CGPoint(x: him.x, y: him.y - 12)) == .person(id(2)))
             office.click(CGPoint(x: him.x, y: him.y - 12)); both(3)
             fun("thrown to my teammate", !office.isHoldingBall && mate.isHoldingBall && office.balls[1].holder == id(2))
-            mate.click(CGPoint(x: l1 + 90, y: 150)); both(3)
-            fun("kicked onto the floor, same place on both", office.balls[1].holder == nil && office.balls[1].rest == mate.balls[1].rest && hypot(office.balls[1].rest.x - l1 - 90, office.balls[1].rest.y - 150) < 5)
+            mate.click(CGPoint(x: l1 + 176, y: 214)); both(3)
+            fun("kicked onto the floor, same place on both", office.balls[1].holder == nil && office.balls[1].rest == mate.balls[1].rest && hypot(office.balls[1].rest.x - l1 - 176, office.balls[1].rest.y - 214) < 5)
             // Both grab it before either hears of the other.
             var held: [(OfficeStore, OfficeSignal)] = []
             office.send = { held.append((mate, wire($0))) }
@@ -579,13 +604,13 @@ extension AppDelegate {
             mate.send = { office.receive(wire($0)) }
             if !office.isHoldingBall { let at = office.ballPlace(office.balls[1], now.timeIntervalSinceReferenceDate); office.click(CGPoint(x: at.ground.x, y: at.ground.y - at.height - 5)); both(6) }
             fun("taking the ball from someone", office.isHoldingBall)
-            people[0].room = 0; both(6)
+            people[0].room = 3; both(9)
             fun("leaving drops it in the room", office.balls[1].holder == nil && mate.balls[1].holder == nil && OfficePlan.room(at: mate.balls[1].rest) == 1 && !office.isHoldingBall)
             office.receive(OfficeSignal(kind: "ball", from: id(5), x: 9999, y: 1, room: 1, n: 99))
             office.receive(OfficeSignal(kind: "ball", from: id(5), x: 300, y: 330, room: 7, n: 99))
             fun("nonsense about balls ignored", office.balls.allSatisfy { $0.n < 90 })
 
-            office.click(CGPoint(x: 356, y: 296)); both(6)
+            office.click(CGPoint(x: 445, y: 288)); both(6)
             fun("I lie down on the sofa, seen by my teammate", office.myLie && mate.walkers[id(1)]?.person.lie == true && mate.walkers[id(1)]?.goal == office.walkers[id(1)]?.goal && office.walkers[id(1)]?.isSeated == true)
             await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("fun-lie.png"))
             // The call's buttons, as they are in a room.
@@ -601,12 +626,12 @@ extension AppDelegate {
             await snap(popover.contentViewController?.view.window, to: folder.appendingPathComponent("fun-panel.png"))
             popover.performClose(nil)
             office.key(.down, down: true); both(0.5); office.key(.down, down: false); both(0.5)
-            fun("getting up with the keys", !office.myLie && people[0].room == 0)
-            office.click(CGPoint(x: 26, y: 280)); both(6)
+            fun("getting up with the keys", !office.myLie && people[0].room == 3)
+            office.click(CGPoint(x: 26, y: 268)); both(8)
             fun("a coconut on the beach", office.myDrink == "coffee")
             people[0].room = 3; both(9)
             office.click(CGPoint(x: OfficePlan.bed.x, y: OfficePlan.bed.y)); both(8)
-            fun("the daybed in room 3", office.myLie && office.walkers[id(1)]?.goal == OfficePlan.bed && mate.walkers[id(1)]?.goal == OfficePlan.bed)
+            fun("the hammock", office.myLie && office.walkers[id(1)]?.goal == OfficePlan.bed && mate.walkers[id(1)]?.goal == OfficePlan.bed)
             office.react(.heart); both(0.5)
             fun("a reaction shows on both screens", office.showing(id(1), now.timeIntervalSinceReferenceDate)?.kind == .heart && mate.showing(id(1), now.timeIntervalSinceReferenceDate)?.kind == .heart)
             both(3)
@@ -618,11 +643,11 @@ extension AppDelegate {
             @MainActor func click(_ s: OfficeStore, _ x: Double, _ y: Double) { s.click(CGPoint(x: x, y: y)) }
             for kind in [PetKind.dog, .cat, .penguin] { fun("the \(kind.name)'s places are open floor", kind.haunts.allSatisfy { OfficePlan.isFree($0.point) }) }
             people[0].room = 1; people[1].room = 1; both(10)
-            click(office, l2 + 6, 50); both(0.2)
+            click(office, l2 + 6, 66); both(0.2)
             fun("a lamp in a room I'm not in does nothing", office.isOn(.lamp, 2) && joins.isEmpty)
-            click(office, l1 + 6, 50); both(1)
+            click(office, l1 + 6, 66); both(1)
             fun("lamp off: dark on both screens", !mate.isOn(.lamp, 1) && mate.light[1] == 0 && office.light[1] == 0 && mate.light[2] == 1)
-            click(mate, l1 + 6, 50); click(mate, l1 + 108, 9); click(office, l1 + 172, 50); both(1)
+            click(mate, l1 + 6, 66); click(mate, l1 + 114, 9); click(office, l1 + 262, 66); both(1)
             fun("lamp, party lights and fan together", office.isOn(.lamp, 1) && office.isOn(.party, 1) && office.isOn(.fan, 1) && mate.isOn(.fan, 1) && mate.play.party[1] == 1 && office.light[1] == 1)
             // Someone who opens their office late hears it all.
             let late = OfficeStore()
@@ -639,16 +664,17 @@ extension AppDelegate {
             fun("nonsense about the rest ignored", office.play.records.values.allSatisfy { $0.n < 90 })
 
             joins = []
-            people[0].room = 1; people[1].room = 1; both(12)
-            click(office, l2 + 90, 32); both(1)
+            people[0].room = 2; both(12)
+            click(office, l1 + 90, 50); both(1)
             fun("a hoop in a room I'm not in does nothing", joins.isEmpty && !office.isHoldingBall)
+            people[0].room = 1; both(10)
             let hoopX = l1 + 90
             var dice = [0.0, 0.5]
             office.play.random = { dice.isEmpty ? 0.5 : dice.removeFirst() }
-            click(office, hoopX, 32); both(8)
+            click(office, hoopX, 50); both(8)
             fun("clicking the hoop fetches the ball", office.isHoldingBall && mate.balls[1].holder == id(1))
             let before0 = office.hoopScore(1)
-            click(office, hoopX, 32); both(1.2)
+            click(office, hoopX, 50); both(1.2)
             do {
                 office.hourOverride = 12
                 if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("hoop.png")) }
@@ -656,18 +682,18 @@ extension AppDelegate {
             both(2)
             fun("a basket counts for the team", office.hoopScore(1) > before0 && mate.hoopScore(1) == office.hoopScore(1) && office.hoopScore(2) == 0 && OfficePlan.isOpen(office.balls[1].rest) && office.balls[1].rest == mate.balls[1].rest)
             let scored = office.hoopScore(1)
-            click(office, hoopX, 32); both(8)
+            click(office, hoopX, 50); both(8)
             dice = [0.99, 0.1, 0.5]
-            click(office, hoopX, 32); both(3)
+            click(office, hoopX, 50); both(3)
             fun("a miss doesn't", office.hoopScore(1) == scored && office.balls[1].holder == nil && OfficePlan.room(at: office.balls[1].rest) == 1)
-            fun("closer is easier", OfficeStore.chance(CGPoint(x: hoopX, y: 110), 1) > 0.85 && OfficeStore.chance(CGPoint(x: l1 + 120, y: 236), 1) < 0.5)
+            fun("closer is easier", OfficeStore.chance(CGPoint(x: hoopX, y: 118), 1) > 0.85 && OfficeStore.chance(CGPoint(x: l1 + 190, y: 210), 1) < 0.5)
 
-            people[0].room = 0; people[1].room = 0; both(12); joins = []
+            people[0].room = 3; people[1].room = 3; both(12); joins = []
             // The pet
-            for s in [office, mate] { s.play.petStays = CGPoint(x: 236, y: 306) }
+            for s in [office, mate] { s.play.petStays = CGPoint(x: 206, y: 346) }
             both(9)
-            fun("the pet is in the same place on both", office.pet(.dog).position == mate.pet(.dog).position && office.petZone(.dog) == 0)
-            click(office, 236, 299); both(5)
+            fun("the pet is in the same place on both", office.pet(.dog).position == mate.pet(.dog).position && office.petZone(.dog) == 3)
+            click(office, 206, 339); both(5)
             fun("clicking it asks what to do", office.prompt == .pet(.dog))
             office.carePet(.dog, 1); both(0.5)
             fun("petting shows for both", office.pet(.dog).act == 1 && mate.pet(.dog).act == 1)
@@ -681,29 +707,31 @@ extension AppDelegate {
             fun("it follows me into a room, on both screens", office.petZone(.dog) == 1 && mate.petZone(.dog) == 1 && mate.petFollows(.dog) == id(1))
             office.callPet(.dog); for s in [office, mate] { s.play.petStays = nil }; both(60)
             fun("then wanders by itself, the same on both", office.petFollows(.dog) == nil && office.pet(.dog).goal == mate.pet(.dog).goal && hypot(office.pet(.dog).position.x - mate.pet(.dog).position.x, office.pet(.dog).position.y - mate.pet(.dog).position.y) < 2)
-            for s in [office, mate] { s.play.petStays = CGPoint(x: l2 + 90, y: 140) }
+            for s in [office, mate] { s.play.petStays = CGPoint(x: l2 + 150, y: 114) }
             // The others
-            for s in [office, mate] { s.play.onlyDog = false }
+            // On its own (--animals), beside the rest, because it takes a while.
+            let animals = args.contains("--animals")
+            for s in [office, mate] { s.play.onlyDog = !animals }
             @MainActor func same(_ kind: PetKind) -> Bool { let a = office.pet(kind), b = mate.pet(kind); return hypot(a.position.x - b.position.x, a.position.y - b.position.y) < 3 && abs(a.lift - b.lift) < 3 }
             var taken = Set<String>()
             @MainActor func petPicture(_ name: String) { guard taken.insert(name).inserted else { return }; office.hourOverride = 12; if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pet-\(name).png")) }; office.hourOverride = nil }
-            people[0].room = 0; people[1].room = 0; both(30)
+            people[0].room = 3; people[1].room = 3; both(30)
             var together = 0, desks = 0, air = 0, slid = 0, dry = 0
-            for i in 0 ..< 300 {
+            for i in 0 ..< (animals ? 300 : 0) {
                 both(1)
                 if PetKind.allCases.allSatisfy(same) { together += 1 }
                 if office.pet(.cat).lift > 20 { desks += 1 }
                 if case .fly = office.petPose(.parrot, now.timeIntervalSinceReferenceDate) { air += 1 }
                 if office.petPose(.penguin, now.timeIntervalSinceReferenceDate) == .slide { slid += 1 }
                 let r = office.pet(.ray)
-                if !r.isAway, r.along == 0, r.position.y + 44 < Double(IslandScenery.shoreLine(Int(r.position.x) + 32)) + 5 { dry += 1 }
+                if !r.isAway, r.along == 0, r.position.y + 44 < OfficePlan.shore(r.position.x) + 44 + 5 { dry += 1 }
                 if office.petPose(.cat, now.timeIntervalSinceReferenceDate) == .sleep, office.pet(.cat).lift > 20 { petPicture("nap") }
                 if office.petPose(.penguin, now.timeIntervalSinceReferenceDate) == .slide { petPicture("slide") }
                 if case .fly = office.petPose(.parrot, now.timeIntervalSinceReferenceDate) { petPicture("fly") }
                 if r.along != 0 { petPicture("side") }
             }
-            fun("all animals in the same place on both (\(together) of 300 s; cat on desks \(desks) s, parrot flying \(air) s, penguin sliding \(slid) s, ray on land \(dry) s)", together > 290 && desks > 30 && air > 5 && slid > 5 && dry == 0)
-            for kind in PetKind.allCases where kind != .dog {
+            if animals { fun("all animals in the same place on both (\(together) of 300 s; cat up high \(desks) s, parrot flying \(air) s, penguin sliding \(slid) s, ray on land \(dry) s)", together > 290 && desks > 30 && air > 5 && slid > 5 && dry == 0) }
+            for kind in PetKind.allCases where kind != .dog && animals {
                 // To wherever it is; the ray and the parrot come round in time.
                 var tries = 0
                 while tries < 200, kind == .ray ? (office.pet(.ray).along != 0 || office.pet(.ray).isAway || !(60 ... 500).contains(office.pet(.ray).position.x)) : office.pet(kind).isWalking { both(1); tries += 1 }
@@ -715,12 +743,13 @@ extension AppDelegate {
                 petPicture(kind.rawValue)
                 office.meetPet(kind); office.carePet(kind, 2); both(1.2)
                 fun("and feeding it", office.pet(kind).act == 2 && mate.pet(kind).act == 2)
-                office.callPet(kind); people[0].room = 0; both(1); office.click(CGPoint(x: 200, y: 336)); both(14)
+                office.callPet(kind); people[0].room = 3; both(1); office.click(CGPoint(x: 206, y: 330)); both(16)
                 let me = office.walkers[id(1)]!.position, p = office.pet(kind).position
-                fun("then it comes along, on both", mate.petFollows(kind) == id(1) && same(kind) && abs(p.x - me.x) < 60 && (kind == .ray || abs(p.y - me.y) < 12))
+                fun("then it comes along, on both (\(Int(p.x)),\(Int(p.y)) by \(Int(me.x)),\(Int(me.y)))", mate.petFollows(kind) == id(1) && same(kind) && abs(p.x - me.x) < 66 && (kind == .ray || abs(p.y - me.y) < 12))
                 if kind == .parrot { fun("on my shoulder", office.pet(.parrot).isCarried && mate.pet(.parrot).isCarried); petPicture("shoulder") }
             }
-            petPicture("train")
+            if animals { petPicture("train") }
+            if animals {
             for kind in PetKind.allCases where kind != .dog { office.callPet(kind) }
             both(70); fun("and all go their own way again, the same on both", PetKind.allCases.allSatisfy { office.petFollows($0) == nil && same($0) })
             office.receive(OfficeSignal(kind: "set", from: id(5), record: OfficeRecord(key: "ray", n: 900, by: id(5), v: [1, 200, 100, 0])))
@@ -728,14 +757,16 @@ extension AppDelegate {
             fun("nonsense about them ignored", office.play.records.values.allSatisfy { $0.n < 900 })
             for s in [office, mate] { s.play.onlyDog = true }
             fun("none of it joined a call", joins.isEmpty)
+            exit(0)
+            }
 
             // Round two: music, whiteboards, arcade.
             people[0].room = 1; people[1].room = 1; both(10); joins = []
-            click(office, l2 + 90, 60); fun("the music player in a room I'm not in does nothing", office.prompt == nil && joins.isEmpty)
-            click(office, l1 + 90, 60); fun("mine asks what to play", office.prompt == .music)
+            click(office, 363, 312); fun("the music player in a room I'm not in does nothing", office.prompt == nil && joins.isEmpty)
+            people[0].room = 3; people[1].room = 3; both(10); click(office, 363, 312); fun("mine asks what to play", office.prompt == .music)
             office.putOn(2); both(3)
             let quietWas = (people[1].talking, office.music.tune, office.music.loudness)
-            fun("the same tune for everyone in the room, quieter while someone talks", mate.music.tune == 2 && office.tune(in: 1).started == mate.tune(in: 1).started && quietWas.0 && quietWas.1 == 2 && quietWas.2 == OfficeMusic.underTalk)
+            fun("the same tune for everyone in the room, quieter while someone talks", mate.music.tune == 2 && office.tune(in: 3).started == mate.tune(in: 3).started && quietWas.0 && quietWas.1 == 2 && quietWas.2 == OfficeMusic.underTalk)
             people[1].talking = false; both(1)
             fun("louder when nobody talks", office.music.loudness == OfficeMusic.normal)
             office.isMusicMuted = true; both(0.2)
@@ -743,10 +774,11 @@ extension AppDelegate {
             office.isMusicMuted = false
             people[1].room = 2; both(6)
             fun("other rooms don't hear it", mate.music.tune == 0 && office.music.tune == 2)
-            people[1].room = 1; people[1].talking = true; both(6)
+            people[0].room = 1; people[1].room = 1; people[1].talking = true; both(9)
+            fun("no music in the rooms indoors", office.music.tune == 0)
 
-            click(office, l2 + 140, 25); fun("another room's whiteboard stays shut", office.screen == nil && joins.isEmpty)
-            click(office, l1 + 140, 25); fun("my room's opens", office.screen == .board(1))
+            click(office, l2 + 180, 35); fun("another room's whiteboard stays shut", office.screen == nil && joins.isEmpty)
+            click(office, l1 + 200, 35); fun("my room's opens", office.screen == .board(1))
             @MainActor func stroke(_ s: OfficeStore, _ c: Int, _ points: [(Int, Int)]) { for p in points { s.draw(1, p.0, p.1, colour: c) }; s.endLine() }
             stroke(office, 1, (0 ... 90).map { i -> (Int, Int) in let up: Double = 120 * sin(Double(i) / 9); return (80 + i * 4, 300 + Int(up)) })
             stroke(mate, 2, [(520, 120), (900, 120), (900, 460), (520, 460), (520, 120)])
@@ -765,7 +797,7 @@ extension AppDelegate {
             @MainActor func hail(_ s: OfficeStore) -> OfficeSignal { wire(OfficeSignal(kind: "hi", from: id(9), balls: s.balls.map(\.n), records: s.play.records.mapValues(\.n), boards: s.boardsKnown)) }
             let news = office.missed(hail(later)) { _ in true } + mate.missed(hail(later)) { _ in true }
             news.forEach { later.receive(wire($0)) }
-            fun("someone who comes later gets the board and the music", later.play.boards[1].lines == office.play.boards[1].lines && later.tune(in: 1).tune == 2)
+            fun("someone who comes later gets the board and the music", later.play.boards[1].lines == office.play.boards[1].lines && later.tune(in: 3).tune == 2)
             fun("and then nothing more", office.missed(hail(later)) { _ in true }.isEmpty && mate.missed(hail(later)) { _ in true }.isEmpty)
             office.receive(OfficeSignal(kind: "board", from: id(5), board: .init(room: 7, wipes: 3)))
             office.receive(OfficeSignal(kind: "board", from: id(5), board: .init(room: 1, wipes: 0, lines: [.init(id: "x", by: id(5), n: 1, c: 9, p: [1, 2]), .init(id: "y", by: id(5), n: 1, c: 1, p: [1, 2, 3]), .init(id: "z", by: id(5), n: 1, c: 1, p: [5000, 2])])))
@@ -803,8 +835,8 @@ extension AppDelegate {
             var idle = RooftopRun(seed: 5); idle.press(); idle.release()
             for _ in 0 ..< 1200 { idle.step(1.0 / 60) }
             fun("doing nothing loses", idle.phase == .over)
-            people[0].room = 3; both(11); joins = []
-            office.click(CGPoint(x: OfficePlan.left(3) + 14, y: 230)); both(9)
+            people[0].room = 2; both(11); joins = []
+            office.click(CGPoint(x: l2 + 94, y: 85)); both(9)
             fun("I walk to the arcade and it opens", office.screen == .arcade && office.someoneAtArcade && mate.someoneAtArcade)
             office.arcadeScore(120); mate.arcadeScore(90)
             fun("the team's best", office.arcadeBest?.score == 120 && mate.arcadeBest?.score == 120 && mate.arcadeBest?.name == "Me")
@@ -846,22 +878,23 @@ extension AppDelegate {
             // The games in the rooms.
             people[0].room = 1; people[1].room = 1; both(11); joins = []
             fun("every game can be reached in every room", (1 ... 3).allSatisfy { room in OfficeGame.all(in: room).allSatisfy { $0.spots(room).allSatisfy { OfficePlan.isFree($0) && OfficePlan.room(at: $0) == room } } })
-            click(office, l2 + 125, 138); both(3); fun("a court in a room I'm not in does nothing", office.screen == nil && joins.isEmpty)
-            for (game, x, y) in [(OfficeGame.coin, 44.0, 62.0), (.tennis, 125, 138)] {
-                click(office, l1 + x, y); both(0.2); click(mate, l1 + x, y); both(8)
-                fun("I walk to the \(game.title.lowercased()) and it opens, my teammate takes another place", office.screen == .game(game, 1) && mate.screen == .game(game, 1) && office.myTarget != mate.myTarget)
+            click(office, 280, 330); both(3); fun("a court in a room I'm not in does nothing", office.screen == nil && joins.isEmpty)
+            for (game, room, x, y) in [(OfficeGame.coin, 1, l1 + 68.0, 215.0), (.tennis, 3, 280, 330)] {
+                people[0].room = room; people[1].room = room; both(11)
+                click(office, x, y); both(0.2); click(mate, x, y); both(8)
+                fun("I walk to the \(game.title.lowercased()) and it opens, my teammate takes another place", office.screen == .game(game, room) && mate.screen == .game(game, room) && office.myTarget != mate.myTarget)
                 office.screen = nil; mate.screen = nil
             }
-            office.screen = .game(.tennis, 1); people[0].room = 2; both(3); fun("leaving the room closes the game", office.screen == nil)
+            office.screen = .game(.tennis, 3); people[0].room = 2; both(3); fun("leaving the room closes the game", office.screen == nil)
             fun("and none of it joined a call", joins.isEmpty)
 
             // Round three: campfire, fishing, sandcastle, swimming.
             for i in people.indices.dropFirst(2) { people[i].target = nil; people[i].lie = false }
-            people[0].room = 0; people[1].room = 0; office.prompt = nil; mate.prompt = nil; both(12); joins = []
+            people[0].room = 3; people[1].room = 3; office.prompt = nil; mate.prompt = nil; both(12); joins = []
             let every = OfficeActivity.allCases.flatMap(\.spots)
-            fun("spots older versions understand", every.allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == 0 })
+            fun("they're all in Room 3", every.allSatisfy { OfficePlan.isFree($0) && OfficePlan.room(at: $0) ?? 3 == 3 })
             fun("and that can be reached", every.allSatisfy { to in
-                let way = OfficePlan.path(from: OfficePlan.ballHome(0), to: to, clear: true)
+                let way = OfficePlan.path(from: OfficePlan.ballHome(3), to: to, clear: true)
                 return way.last.map { hypot($0.x - to.x, $0.y - to.y) < 1 } ?? false })
             @MainActor func portrait(_ name: String) {
                 do {
@@ -873,7 +906,7 @@ extension AppDelegate {
             }
             @MainActor func acts(_ s: OfficeStore, _ who: Int) -> OfficeActivity? { s.effects[id(who)]?.act }
             @MainActor func reach(_ act: OfficeActivity) { office.start(act); mate.start(act); both(9) }
-            click(office, 280, 312); click(mate, 280, 312); both(9)
+            click(office, 158, 316); click(mate, 158, 316); both(9)
             fun("both at the fire, on both screens", acts(office, 1) == .fire && acts(office, 2) == .fire && acts(mate, 1) == .fire && acts(mate, 2) == .fire && office.myTarget != mate.myTarget)
             portrait("fire")
             fun("the marshmallow is toasting, and my teammate sees it", office.doing?.item == "toast" && mate.effects[id(1)]?.item == "toast")
@@ -881,10 +914,10 @@ extension AppDelegate {
             fun("golden when eaten in time", office.doing?.item == "eat1" && mate.effects[id(1)]?.item == "eat1" && office.note?.contains("golden") == true)
             office.toast(); both(2); office.eat(); let pale = office.doing?.item; both(5); office.toast(); both(11); office.eat()
             fun("pale too early, burnt too late", pale == "eat0" && office.doing?.item == "eat2")
-            for i in 2 ... 3 { people[i].room = 0; people[i].target = OfficeActivity.fire.spots[i]; people[i].act = "fire" }
+            for i in 2 ... 3 { people[i].room = 3; people[i].target = OfficeActivity.fire.spots[i]; people[i].act = "fire" }
             office.stopDoing(); both(9)
             fun("I can get up again", office.doing == nil && acts(mate, 1) == nil && mate.walkers[id(1)].map { !$0.isWalking } == true)
-            people[4].room = 0; people[4].target = OfficeActivity.fire.spots[0]; both(9)
+            people[4].room = 3; people[4].target = OfficeActivity.fire.spots[0]; both(9)
             office.start(.fire); fun("no place left is said kindly", office.doing == nil && office.note?.contains("full") == true)
             for i in 2 ... 4 { people[i].target = nil; people[i].act = nil }
 
@@ -920,15 +953,23 @@ extension AppDelegate {
             reach(.swim)
             fun("in the water, on both screens", office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && office.isSwimming(id(2), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == .swim && mate.isSwimming(id(1), now.timeIntervalSinceReferenceDate))
             office.splash(); both(0.3); fun("a splash is seen by both", mate.effects[id(1)]?.item == "splash"); portrait("swim")
-            office.click(CGPoint(x: 240, y: 300)); both(6)
+            office.click(CGPoint(x: 206, y: 330)); both(8)
             fun("clicking the sand gets me out", office.doing == nil && !office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == nil)
             office.start(.swim); both(8); people[0].room = 1; both(9)
             fun("moving to a room ends it", office.doing == nil && acts(mate, 1) == nil)
+            // Over the side of the boat
+            people[0].room = 0; people[1].room = 0; both(14)
+            click(office, 200, 400); click(mate, 300, 410); both(1)
+            fun("fishing from the boat, on both screens", acts(office, 1) == .fish && acts(mate, 1) == .fish && acts(office, 2) == .fish && office.walkers[id(1)]?.isSeated == true)
+            both(1); portrait("boat")
+            office.stopDoing(); mate.stopDoing(); both(0.5)
+            fun("and I stay in it afterwards", office.doing == nil && acts(mate, 1) == nil && office.walkers[id(1)].map { $0.isSeated && OfficePlan.isBoat($0.position) } == true)
+            click(office, 158, 316); both(0.3); fun("the campfire does nothing from the boat", office.doing == nil)
             fun("none of round three joined a call", joins.isEmpty)
             var shoulders = 0
             do {
-                people[0].room = 0; both(9)
-                for to in [CGPoint(x: 60, y: 336), CGPoint(x: 540, y: 310), CGPoint(x: 280, y: 296), CGPoint(x: 280, y: 352), CGPoint(x: 540, y: 350)] {
+                people[0].room = 3; both(14)
+                for to in [CGPoint(x: 40, y: 310), CGPoint(x: 544, y: 314), CGPoint(x: 206, y: 290), CGPoint(x: 358, y: 354), CGPoint(x: 60, y: 354)] {
                     office.click(to)
                     for _ in 0 ..< 240 { both(1.0 / 30); if let p = office.walkers[id(1)]?.position, !OfficePlan.isFree(p) { shoulders += 1 } }
                 }
@@ -939,12 +980,12 @@ extension AppDelegate {
             // One picture with everything going on.
             people[0].room = 1; people[1].room = 1; both(9)
             people[2].room = 1; people[2].drink = "mug"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
-            people[6].lie = true; people[6].target = OfficePlan.spots(0)[1].point; people[7].room = 0; people[7].drink = "coffee"; people[7].target = CGPoint(x: 240, y: 334)
+            people[6].lie = true; people[6].target = OfficePlan.spots(3)[1].point; people[6].room = 3; people[7].room = 3; people[7].drink = "coffee"; people[7].target = CGPoint(x: 206, y: 334)
             people[8].room = 3; people[8].lie = true; people[8].target = OfficePlan.bed
-            office.click(CGPoint(x: 85, y: 215)); mate.click(CGPoint(x: 112, y: 215)); both(9)
+            office.click(CGPoint(x: 135, y: 215)); mate.click(CGPoint(x: 162, y: 215)); both(9)
             for i in [3, 4, 5] { people[i].reactN += 1 }
             office.react(.five); both(0.5)
-            office.hover(CGPoint(x: l1 + 37, y: 225))
+            office.hover(CGPoint(x: l1 + 24, y: 212))
             do {
                 office.hourOverride = 12
                 if let image = office.picture(now: now) {
@@ -962,7 +1003,7 @@ extension AppDelegate {
             await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("party.png"))
             office.stop(); office.prompt = nil
             for i in people.indices { people[i].react = nil; people[i].lie = false; people[i].drink = nil; people[i].target = nil }
-            people[2].room = 1; people[7].room = 0; people[8].room = 0
+            people[2].room = 1; people[6].room = 0; people[7].room = 0; people[8].room = 0
             office.roster = { people }
             office.send = { _ in }
 
@@ -1010,7 +1051,7 @@ extension AppDelegate {
             games.send = { _, _ in }
             games.openWindow = {}
             enter(1)
-            people[1].room = 1; people[2].room = 1; people[8].room = 0
+            people[1].room = 1; people[2].room = 1; people[3].room = 1; people[4].room = 2; people[5].room = 2; people[6].room = 3; people[7].room = 3; people[8].room = 0
             for i in people.indices { people[i].drink = nil; people[i].lie = false; people[i].react = nil }
             office.play = OfficePlayState()
             office.note = nil
@@ -1070,7 +1111,7 @@ extension AppDelegate {
                 }
                 people[7].lie = false
                 busy(7, .fire, 3, ["toast"]); people[7].itemN = tick / 4; if tick % 4 == 3 { people[7].item = "eat1" }
-                busy(8, .fish, 1, ["wait", "wait", "bite", "got\(tick % 8)"]); if tick % 4 == 1 { people[8].itemN = tick - 1 }
+                busy(8, .fish, 1, ["wait", "wait", "bite", "got\(tick % 8)"]); people[8].target = nil; if tick % 4 == 1 { people[8].itemN = tick - 1 }
                 busy(6, .swim, 2, ["splash", "x", "x"])
                 if tick % 6 == 0, office.castle(Date().timeIntervalSinceReferenceDate).level < 9 {
                     let r = office.play.records["castle"], t = Date().timeIntervalSinceReferenceDate
@@ -1101,7 +1142,7 @@ extension AppDelegate {
                 s.sayHi = {}
                 s.myID = { id(me) }
                 s.join = { _ in joins += 1 }; s.leave = { joins += 1 }
-                s.play.petStays = CGPoint(x: 460, y: 312); s.play.onlyDog = true
+                s.play.petStays = CGPoint(x: 418, y: 306); s.play.onlyDog = true
                 s.roster = { [unowned o] in people.map { p in
                     guard p.id == id(other) else { return p }
                     var p = p; p.target = o.myTarget; p.lie = o.myLie; p.drink = o.myDrink; p.wear = o.myWear; return p
@@ -1115,7 +1156,7 @@ extension AppDelegate {
                 if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png")) }
                 office.hourOverride = nil
             }
-            let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2)), l3 = Double(OfficePlan.left(3))
+            let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2))
             both(1)
 
             // Four in a row: the rules first, against a slow and simple count.
@@ -1138,8 +1179,9 @@ extension AppDelegate {
                 }
             }
             check("every game and tree can be reached", unreached == 0)
-            click(office, l1 + 45, 130); both(0.3); click(mate, l1 + 45, 130); both(8)
-            check("we both walk to the table and it opens", office.screen == .game(.four, 1) && mate.screen == .game(.four, 1) && office.myTarget != mate.myTarget)
+            people[0].room = 2; people[1].room = 2; both(11)
+            click(office, l2 + 88, 200); both(0.3); click(mate, l2 + 88, 200); both(8)
+            check("we both walk to the table and it opens", office.screen == .game(.four, 2) && mate.screen == .game(.four, 2) && office.myTarget != mate.myTarget)
             office.sitAtFour(); both(0.2)
             check("I sit, my teammate sees me waiting", office.myFourSide == 0 && mate.fourSeat(0) == id(1))
             office.dropFour(3); check("no moves before someone joins", office.four.moves.isEmpty)
@@ -1157,7 +1199,7 @@ extension AppDelegate {
             office.receive(OfficeSignal(kind: "set", from: id(3), record: OfficeRecord(key: "fourA", n: 900, by: id(3), v: [1], who: nil)))
             check("nonsense ignored", office.four.moves.isEmpty && office.fourSeat(0) == id(1))
             office.screen = nil; both(0.3); check("closing it gives up my seat", mate.fourSeat(0) == nil && mate.fourSeat(1) == id(2))
-            people[1].room = 2; both(0.4); check("so does leaving the room", office.fourSeat(1) == nil && mate.screen == nil)
+            people[1].room = 1; both(0.4); check("so does leaving the room", office.fourSeat(1) == nil && mate.screen == nil)
 
             // Darts
             func on(_ turn: Double, _ r: Double) -> Int { let a = turn * 2 * .pi / 20; return DartsRound.score(sin(a) * r, -cos(a) * r) }
@@ -1167,7 +1209,7 @@ extension AppDelegate {
             var misplaced = 0
             for n in 0 ..< 20 { for side in [-0.45, 0.45] where on(Double(n) + side, 0.4) != DartsRound.numbers[n] { misplaced += 1 } }
             check("darts: every number is where the board shows it", misplaced == 0)
-            people[0].room = 2; both(10); click(office, l2 + 26, 120); both(8)
+            people[0].room = 2; both(10); click(office, l2 + 44, 33); both(8)
             check("I walk to the darts and they open", office.screen == .game(.darts, 2))
             for (x, y) in [(0.0, -0.61), (0.02, 0.0), (0.3, 0.25)] { office.throwDart(x, y); office.throwDart(x, y); both(0.7) }
             let total = office.play.darts.total
@@ -1184,8 +1226,8 @@ extension AppDelegate {
             // The tree and the gift
             for room in 1 ... 3 {
                 people[0].room = room; people[1].room = room; both(11)
-                let x = room == 3 ? l3 + 116 : Double(OfficePlan.left(room)) + 166
-                click(office, x, 225); both(8)
+                let at = OfficePlan.tree(room)
+                click(office, Double(at.x) + 12, Double(at.y) + 20); both(8)
                 check("I walk to Room \(room)'s tree and it asks", office.prompt == .tree(room))
                 for n in 0 ..< (room == 1 ? 14 : 5) { office.hang(OfficeOrnament.allCases[n % 5]) }
             }
@@ -1202,9 +1244,9 @@ extension AppDelegate {
             await showWindow(office, "tree")
 
             // Snowballs, on the snow.
-            for i in people.indices { people[i].room = 0 }
+            for i in people.indices { people[i].room = 3 }
             office.prompt = nil; both(14); joins = 0
-            click(office, 200, 330); click(mate, 300, 334); both(5); shots = []
+            click(office, 206, 330); click(mate, 120, 300); both(7); shots = []
             let him = office.walkers[id(2)]!.position
             check("pointing at a teammate offers a snowball", office.thing(at: CGPoint(x: him.x, y: him.y - 12)) == .snowball(id(2)))
             click(office, him.x, him.y - 12); click(office, him.x, him.y - 12); both(0.25); picture("snowball")
@@ -1213,16 +1255,16 @@ extension AppDelegate {
             check("it lands, and they are told", mate.play.snowedOn[id(2)] != nil && mate.note?.contains("snowball") == true && office.myTarget != nil && office.walkers[id(1)]!.isWalking == false)
             for _ in 0 ..< 30 { office.receive(OfficeSignal(kind: "snow", from: id(3), holder: id(1))) }
             check("a flood is held back", office.play.snow.filter { $0.from == id(3) }.count == 1)
-            both(7); check("then the snow is gone", office.play.snow.isEmpty && office.play.snowedOn.isEmpty)
-            people[2].room = 3; both(8); office.receive(OfficeSignal(kind: "snow", from: id(3), holder: id(1))); check("not from another room", office.play.snow.isEmpty)
+            both(9); check("then the snow is gone", office.play.snow.isEmpty && office.play.snowedOn.isEmpty)
+            people[2].room = 1; both(8); office.receive(OfficeSignal(kind: "snow", from: id(3), holder: id(1))); check("not from another room", office.play.snow.isEmpty)
             check("a teammate in another room isn't a target: clicking there still joins", { let p = office.walkers[id(3)]!.position; return office.thing(at: CGPoint(x: p.x, y: p.y - 12)) != .snowball(id(3)) }())
             check("nothing here joined or left a call", joins == 0)
 
             // Every gift, from every side, and the beach at four times of day.
-            for (i, gift) in OfficeGift.allCases.enumerated() { people[i].room = 0; people[i].wear = gift.rawValue; people[i].target = CGPoint(x: 150 + Double(i) * 44, y: 334) }
+            for (i, gift) in OfficeGift.allCases.enumerated() { people[i].room = 3; people[i].wear = gift.rawValue; people[i].target = CGPoint(x: 60 + Double(i) * 26, y: 302) }
             office.roster = { people }; office.myID = { nil }; both(10); picture("gifts")
-            for i in people.indices { people[i].target!.x += i % 2 == 0 ? 22 : -22 }; both(0.15); picture("gifts-walking")
-            for i in people.indices { people[i].target!.y = 304 }; both(0.6); picture("gifts-back")
+            for i in people.indices { people[i].target!.x += i % 2 == 0 ? 12 : -12 }; both(0.15); picture("gifts-walking")
+            for i in people.indices { people[i].target!.y = 262 }; both(0.3); picture("gifts-back")
             both(5)
             for (name, hour) in [("morning", 7.0), ("day", 12), ("sunset", 18.5), ("night", 23)] {
                 office.hourOverride = hour
