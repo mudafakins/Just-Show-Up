@@ -34,7 +34,7 @@ enum PetKind: String, CaseIterable, Hashable {
             return (1 ... 3).flatMap { rooms([($0, 44, 130, 23), ($0, 44, 204, 23), ($0, 136, 204, 23), ($0, 70, 232, 0)]) } + [Haunt(point: CGPoint(x: 316, y: 304)), Haunt(point: CGPoint(x: 150, y: 312))]
         case .penguin:
             return (1 ... 3).flatMap { rooms([($0, 104, 226, 0)]) } + [(490, 318), (90, 318), (350, 336), (214, 336), (532, 326), (410, 318)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
-        case .parrot: // the music players, shelves, the arcade, the drinks hut, the cool box and the sandman
+        case .parrot: // the music players, shelves, the arcade, the drinks hut, the cool box and the snowman
             return (1 ... 3).flatMap { rooms([($0, 90, 86, 36)]) } + rooms([(1, 140, 244, 37), (2, 140, 244, 37), (3, 15, 244, 37)])
                 + [Haunt(point: CGPoint(x: 26, y: 298), lift: 44), Haunt(point: CGPoint(x: 434, y: 292), lift: 35), Haunt(point: CGPoint(x: 528, y: 298), lift: 33)]
                 + (OfficeChristmas.isOn ? [Haunt(point: CGPoint(x: 128, y: 298), lift: 34)] : [])

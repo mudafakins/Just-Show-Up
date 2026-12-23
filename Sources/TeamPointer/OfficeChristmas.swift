@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Christmas on the island: snow, coloured lights, trees, wreaths, stockings, a sandman and
+// Christmas on the island: snow, a snowy beach, coloured lights, trees, wreaths, stockings, a snowman and
 // Santa hats. Only pictures: set `isOn` to false and it's all put away.
 
 @MainActor
@@ -81,15 +81,27 @@ enum OfficeChristmas {
         }
     }
 
-    /// There's no snow on the beach to build with, so: a man of sand. 28 × 36.
-    static let sandman = made(28, 36) { m in
-        let sand = 0xf2d79c, light = 0xffedc2, shade = 0xd9b679
-        m.ellipse(14, 28, 9, 6, shade); m.ellipse(13, 27, 8, 5, sand); m.ellipse(14, 19, 6, 5, shade); m.ellipse(13, 18, 5, 4, sand); m.rect(9, 16, 2, 3, light); m.rect(7, 25, 3, 2, light)
+    /// 28 × 36.
+    static let snowman = made(28, 36) { m in
+        let snow = 0xeaf2fd, light = 0xffffff, shade = 0xb9cfe8
+        m.ellipse(14, 28, 9, 6, shade); m.ellipse(13, 27, 8, 5, snow); m.ellipse(14, 19, 6, 5, shade); m.ellipse(13, 18, 5, 4, snow); m.rect(9, 16, 2, 3, light); m.rect(7, 25, 3, 2, light)
         m.rect(2, 15, 6, 1, 0x7a4a2a); m.rect(2, 13, 1, 2, 0x7a4a2a); m.rect(20, 15, 6, 1, 0x7a4a2a); m.rect(25, 12, 1, 3, 0x7a4a2a)
-        m.ellipse(14, 10, 5, 5, sand); m.rect(12, 9, 1, 2, ink); m.rect(16, 9, 1, 2, ink); m.rect(14, 11, 4, 1, 0xff8a3d)
+        m.ellipse(14, 10, 5, 5, snow); m.rect(12, 9, 1, 2, ink); m.rect(16, 9, 1, 2, ink); m.rect(14, 11, 4, 1, 0xff8a3d)
         m.rect(9, 14, 11, 2, red); m.rect(17, 15, 2, 6, redDark)
         m.rect(14, 19, 1, 1, ink); m.rect(14, 22, 1, 1, ink); m.rect(14, 27, 1, 1, ink)
         m.rect(8, 5, 12, 2, 0xffffff); m.rect(10, 2, 8, 3, red); m.rect(12, 1, 7, 1, red); m.rect(19, 2, 2, 2, 0xffffff)
+    }
+
+    /// The same picture with snow lying on whatever faces up.
+    static func capped(_ p: Pixmap, _ deep: Int) -> Pixmap {
+        guard isOn else { return p }
+        let m = Pixmap(p.width, p.height)
+        m.blit(p, 0, 0)
+        for x in 0 ..< p.width {
+            guard let top = (0 ..< p.height).first(where: { p.px[$0 * p.width + x] != 0 }) else { continue }
+            m.rect(x, top + 1, 1, deep + (x * 7 / 3) % 2, 0xffffff)
+        }
+        return m
     }
 
     // MARK: Hats

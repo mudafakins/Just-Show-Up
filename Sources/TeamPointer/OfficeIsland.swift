@@ -42,6 +42,11 @@ enum IslandScenery {
         Theme(wall: 0xf4d27a, floor: 0xd6a466, rug: 0xe09a3a, accent: 0xffe08a),
     ]
 
+    /// The beach: snow at Christmas, sand otherwise.
+    private static let beach = OfficeChristmas.isOn
+        ? (ground: 0xe9f1fc, wet: 0xbdd2ea, light: 0xffffff, dark: 0xcfdef1, shade: 0x5f7fb4, words: 0x9db6d6, damp: 0x9fbcdc)
+        : (ground: 0xf2d79c, wet: 0xd9b679, light: 0xffedc2, dark: 0xdcbc80, shade: 0x8a5a3a, words: 0xc9a566, damp: 0xc4a068)
+
     /// Where the sand ends at the bottom, for a column of the picture.
     static func shoreLine(_ x: Int) -> Int { shore(min(width - 1, max(0, x))) }
     private static func shore(_ x: Int) -> Int {
@@ -72,27 +77,30 @@ enum IslandScenery {
         // The island
         for x in 0 ..< width {
             let from = x < 34 || x > width - 35 ? backShore(x) : 214, to = shore(x)
-            m.rect(x, from, 1, to - from, 0xf2d79c)
+            m.rect(x, from, 1, to - from, beach.ground)
             m.rect(x, from, 1, 3, 0xffffff, 0.7)
-            m.rect(x, to - 9, 1, 9, 0xd9b679)
+            m.rect(x, to - 9, 1, 9, beach.wet)
         }
         // Speckles, shells and tufts of grass
         for i in 0 ..< 330 {
             let x = (i * 197 + 31) % width, y = 306 + (i * 89) % 92
-            if y < shore(x) - 10 { m.rect(x, y, 2, 1, i % 3 == 0 ? 0xffedc2 : 0xdcbc80) }
+            if y < shore(x) - 10 { m.rect(x, y, 2, 1, i % 3 == 0 ? beach.light : beach.dark) }
         }
-        for (x, y) in [(150, 388), (424, 380), (268, 394), (560, 372)] { m.soft(x, y, 5, 4, 0xffffff); m.rect(x + 1, y + 1, 1, 2, 0xf2a3a0); m.rect(x + 3, y + 1, 1, 2, 0xf2a3a0) }
+        if OfficeChristmas.isOn { // drifts
+            for (x, y, r) in [(70, 352, 30), (250, 344, 24), (330, 392, 40), (430, 352, 26), (590, 330, 22), (170, 396, 30), (520, 394, 34)] { m.ellipse(x, y + 1, r, 4, beach.dark); m.ellipse(x - 1, y - 1, r - 1, 4, 0xf8fbff) }
+        }
+        for (x, y) in OfficeChristmas.isOn ? [] : [(150, 388), (424, 380), (268, 394), (560, 372)] { m.soft(x, y, 5, 4, 0xffffff); m.rect(x + 1, y + 1, 1, 2, 0xf2a3a0); m.rect(x + 3, y + 1, 1, 2, 0xf2a3a0) }
         for (x, y) in [(12, 344), (604, 350), (10, 262), (610, 272)] { for k in 0 ..< 4 { m.rect(x + k * 3 - 4, y - 4 - k % 2 * 3, 1, 5 + k % 2 * 3, 0x4f9d55) } }
 
         m.originX = left; m.originY = top
         // Shade under the eaves and round the house
-        m.rect(-2, 262, 564, 5, 0x8a5a3a, 0.35)
+        m.rect(-2, 262, 564, 5, beach.shade, 0.35)
         for room in 1 ... 3 { paintRoom(m, room, sky) }
         for post in 0 ... 3 {
             let x = post * 185
             m.rect(x, 0, 5, OfficePlan.floorEnd, ink); m.rect(x + 1, 0, 3, OfficePlan.floorEnd, wood); m.rect(x + 1, 0, 1, OfficePlan.floorEnd, woodLight)
         }
-        m.text("BEACH", 334, 346, 0xc9a566)
+        m.text("BEACH", 334, 346, beach.words)
         m.originX = 0; m.originY = 0
         return m
     }
@@ -195,6 +203,8 @@ enum IslandScenery {
             all.append(Prop(picture: OfficeGameArt.stand, x: x + 37, top: 50, y: 77, use: .game(.coin, room)))
             all.append(Prop(picture: OfficeGameArt.court, x: x + 115, top: 126, y: 58, use: .game(.tennis, room)))
             all.append(Prop(picture: OfficeGameArt.net, x: x + 138, top: 124, y: 146, use: .net(room)))
+            if room == 1 { all.append(Prop(picture: OfficeGameArt.fourTable, x: x + 28, top: 118, y: 149, use: .game(.four, 1))) }
+            if room == 2 { all.append(Prop(picture: OfficeGameArt.darts, x: x + 14, top: 108, y: 148, use: .game(.darts, 2))) }
             all.append(Prop(picture: OfficePlayArt.hoop, x: x + 76, top: 21, y: 57, use: .hoop(room)))
             all.append(Prop(picture: coffeeMachine, x: x + 24, top: 206, y: 243, use: .coffee(room)))
             all.append(Prop(picture: jug, x: x + 37, top: 206, y: 243, use: .drink(room)))
@@ -208,7 +218,7 @@ enum IslandScenery {
             }
         }
         for (i, s) in OfficePlan.sofas.enumerated() {
-            all.append(Prop(picture: parasol(i), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
+            all.append(Prop(picture: OfficeChristmas.capped(parasol(i), 3), x: s.0 + 5, top: s.1 - 24, y: s.1 + 15))
             all.append(Prop(picture: deckChairs(i), x: s.0 - 3, top: s.1 - 6, y: s.1 + 17, use: .sofa(i)))
         }
         all.append(Prop(picture: OfficeRelaxArt.campfire, x: 263, top: 309, y: 327, use: .relax(.fire)))
@@ -216,11 +226,11 @@ enum IslandScenery {
         all.append(Prop(picture: Pixmap(1, 1), x: 500, top: 340, y: 343, use: .relax(.castle)))
         all.append(Prop(picture: OfficePlayArt.boombox, x: 421, top: 255, y: 291, use: .music(0)))
         all.append(Prop(picture: boards, x: 484, top: 256, y: 293))
-        if OfficeChristmas.isOn { all.append(Prop(picture: OfficeChristmas.sandman, x: 114, top: 262, y: 297)) }
-        all.append(Prop(picture: drinks, x: 0, top: 252, y: 297, use: .drink(0)))
-        all.append(Prop(picture: coolBox, x: 512, top: 262, y: 297))
-        all.append(Prop(picture: palm(false), x: -34, top: 74, y: 300))
-        all.append(Prop(picture: palm(true), x: 534, top: 88, y: 312))
+        if OfficeChristmas.isOn { all.append(Prop(picture: OfficeChristmas.snowman, x: 114, top: 262, y: 297)) }
+        all.append(Prop(picture: OfficeChristmas.capped(drinks, 3), x: 0, top: 252, y: 297, use: .drink(0)))
+        all.append(Prop(picture: OfficeChristmas.capped(coolBox, 1), x: 512, top: 262, y: 297))
+        all.append(Prop(picture: OfficeChristmas.capped(palm(false), 1), x: -34, top: 74, y: 300))
+        all.append(Prop(picture: OfficeChristmas.capped(palm(true), 1), x: 534, top: 88, y: 312))
         return all.sorted { $0.y < $1.y }
     }()
 
@@ -409,7 +419,7 @@ enum IslandScenery {
     static func sea(_ m: Pixmap, _ sky: IslandSky, _ t: Double, swimmers: () -> Void = {}) {
         for x in stride(from: 0, to: width, by: 2) {
             let d = Double(x), line = shore(x) - 3 + Int(3.5 * sin(t * 0.9 + d * 0.012) + 1.5 * sin(t * 1.7 + d * 0.05))
-            m.rect(x, line - 3, 2, 3, 0xc4a068, 0.6)
+            m.rect(x, line - 3, 2, 3, beach.damp, 0.6)
             m.rect(x, line, 2, height - line, sky.sea)
             m.rect(x, line, 2, 2, 0xffffff); m.rect(x, line + 6 + Int(1.5 * sin(t + d * 0.04)), 2, 1, 0xffffff, 0.4)
             if (x / 2 * 7 + Int(t * 2)) % 41 < 5 { m.rect(x, 420 + x / 2 % 3, 2, 1, 0xffffff, 0.35) }
@@ -442,11 +452,11 @@ enum IslandScenery {
         let dash = (way / 3).rounded(.down) * 3 + min(1.2, way.truncatingRemainder(dividingBy: 3)) * 2.5
         let moving = way.truncatingRemainder(dividingBy: 3) < 1.2
         let cx = 90 + Int(dash * 11)
-        m.rect(cx, 345, 9, 1, 0x8a5a3a, 0.3)
+        m.rect(cx, 345, 9, 1, beach.shade, 0.3)
         stamp(crab[moving ? Int(t * 10) % 2 : 0], cx, 340, false, ["#": 0xe8503f, "o": 0x2a1a24])
         // The turtle takes its time.
         let slow = t.truncatingRemainder(dividingBy: 240), tx = 330 + Int(slow < 120 ? slow * 0.6 : (240 - slow) * 0.6)
-        m.rect(tx, 333, 13, 1, 0x8a5a3a, 0.3)
+        m.rect(tx, 333, 13, 1, beach.shade, 0.3)
         stamp(turtle, tx, 328, slow >= 120, ["g": 0x4f9d55, "G": 0x8fd07a, "s": 0xb9c97a, "o": 0x2a1a24])
     }
 

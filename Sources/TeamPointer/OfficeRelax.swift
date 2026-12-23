@@ -19,6 +19,7 @@ enum OfficeActivity: String, CaseIterable {
 
     static let fireplace = CGPoint(x: 280, y: 326), castlePlace = CGPoint(x: 501, y: 342), jetty = CGPoint(x: 433, y: 346)
     /// The castle's last piece, and how long the finished thing stands.
+    static var castleName: String { OfficeChristmas.isOn ? "snow castle" : "sandcastle" }
     static let castleTop = 12, castleStands = 45.0, castleFades = 60.0, castleFalls = 2.5
 
     func isHit(_ p: CGPoint) -> Bool {
@@ -36,7 +37,7 @@ enum OfficeActivity: String, CaseIterable {
         switch self {
         case .fire: "Click to sit by the campfire and toast a marshmallow"
         case .fish: "Click to go fishing"
-        case .castle: "Click to help build the sandcastle"
+        case .castle: "Click to help build the \(Self.castleName)"
         case .swim: "Click to go for a swim"
         }
     }
@@ -59,6 +60,7 @@ extension OfficePlan {
         let things = [Block(x: 117, y: 290, w: 22, h: 7), Block(x: 423, y: 285, w: 22, h: 6), Block(x: 270, y: 316, w: 20, h: 8), Block(x: 487, y: 332, w: 28, h: 9)]
             + (1 ... 3).map { Block(x: left($0) + 80, y: 79, w: 20, h: 5) }
             + (1 ... 3).map { Block(x: left($0) + 40, y: 72, w: 8, h: 5) }
+            + [Block(x: left(1) + 30, y: 139, w: 30, h: 9), Block(x: left(2) + 16, y: 142, w: 20, h: 6)]
             + (OfficeChristmas.isOn ? [Block(x: left(3) + 106, y: 236, w: 20, h: 7)] : [])
         return open.indices.map { i in
             let x = i % cols * cell + 2, y = i / cols * cell + 2
@@ -149,7 +151,7 @@ extension OfficeStore {
         guard now.level < OfficeActivity.castleTop else { say("It's finished! Here comes the tide…"); return }
         hold("build")
         change("castle", [Double(now.level + 1), t])
-        if now.level + 1 == OfficeActivity.castleTop { OfficeSounds.cheer(); say("The sandcastle is finished!") } else { OfficeSounds.pat() }
+        if now.level + 1 == OfficeActivity.castleTop { OfficeSounds.cheer(); say("The \(OfficeActivity.castleName) is finished!") } else { OfficeSounds.pat() }
     }
 
     /// How much of it stands, or how long it has been coming down. Left alone, the tide takes it bit by bit.
@@ -298,7 +300,7 @@ struct OfficeDoingBar: View {
                     let bite = doing.item == "bite"
                     OfficeChoice(emoji: "🎣", text: bite ? ("Pull now!") : ("Wait for a bite…"), on: bite) { office.pull() }
                 case .castle:
-                    OfficeChoice(emoji: "🏖️", text: "Add some sand") { office.build() }
+                    OfficeChoice(emoji: OfficeChristmas.isOn ? "⛄️" : "🏖️", text: OfficeChristmas.isOn ? "Add some snow" : "Add some sand") { office.build() }
                 case .swim:
                     OfficeChoice(emoji: "💦", text: "Splash") { office.splash() }
                 }
@@ -404,13 +406,15 @@ enum OfficeRelaxArt {
 
     // Sandcastle: its middle at (x, y) on the ground, one more piece for each level.
     private static func sand(_ m: Pixmap, _ x: Int, _ y: Int, _ w: Int, _ h: Int) {
-        m.rect(x - 1, y - 1, w + 2, h + 2, 0x9a7440); m.rect(x, y, w, h, 0xe6c07a); m.rect(x, y, w, 1, 0xf8dfa4); m.rect(x + w - 2, y + 1, 2, h - 1, 0xcfa35e)
+        let c = OfficeChristmas.isOn ? [0x6a86b0, 0xe6f0fc, 0xffffff, 0xb9cfe8] : [0x9a7440, 0xe6c07a, 0xf8dfa4, 0xcfa35e]
+        m.rect(x - 1, y - 1, w + 2, h + 2, c[0]); m.rect(x, y, w, h, c[1]); m.rect(x, y, w, 1, c[2]); m.rect(x + w - 2, y + 1, 2, h - 1, c[3])
     }
     private static func teeth(_ m: Pixmap, _ x: Int, _ y: Int, _ w: Int) { for i in stride(from: 0, to: w, by: 4) { sand(m, x + i, y - 3, 2, 3) } }
 
     static func sandcastle(_ m: Pixmap, _ x: Int, _ y: Int, _ level: Int, falling: Double?, _ t: Double) {
         let sink = falling.map { Int($0 * 14) } ?? 0
-        m.ellipse(x, y, 20, 4, 0xc9a566, 0.7)
+        let snowy = OfficeChristmas.isOn, hole = snowy ? 0x4f6f9c : 0x7a5a30
+        m.ellipse(x, y, 20, 4, snowy ? 0xa9c0dc : 0xc9a566, 0.7)
         if sink < 30, level > 0 {
             // It slumps into the sand: what has sunk is hidden by drawing it short.
             func piece(_ px: Int, _ top: Int, _ w: Int, _ h: Int) { let up = min(h, top + h - (y - 34) - sink); if up > 0, h - sink > 0 { sand(m, px, min(y - 1, top + sink), w, max(1, min(h, y - (top + sink)))) } }
@@ -423,13 +427,13 @@ enum OfficeRelaxArt {
             if level >= 8, sink == 0 { teeth(m, x + 9, y - 17, 9) }
             if level >= 2 { piece(x - 14, y - 8, 29, 8) }
             piece(x - 18, y - 4, 37, 4)
-            if level >= 10, sink == 0 { m.rect(x - 2, y - 8, 5, 8, 0x7a5a30); m.rect(x - 1, y - 9, 3, 1, 0x7a5a30) }
-            if level >= 11, sink == 0 { for (dx, dy) in [(-13, -12), (13, -12), (0, -19)] { m.rect(x + dx, y + dy, 2, 3, 0x7a5a30) }; m.rect(x - 9, y - 4, 3, 2, 0xffb3a1); m.rect(x + 7, y - 4, 3, 2, 0xffffff) }
+            if level >= 10, sink == 0 { m.rect(x - 2, y - 8, 5, 8, hole); m.rect(x - 1, y - 9, 3, 1, hole) }
+            if level >= 11, sink == 0 { for (dx, dy) in [(-13, -12), (13, -12), (0, -19)] { m.rect(x + dx, y + dy, 2, 3, hole) }; m.rect(x - 9, y - 4, 3, 2, 0xffb3a1); m.rect(x + 7, y - 4, 3, 2, 0xffffff) }
             if level >= OfficeActivity.castleTop, sink == 0 {
                 m.rect(x, y - 38, 1, 13, 0x6e4228)
                 for i in 0 ..< 7 { m.rect(x + 1 + i, y - 38 + Int((sin(t * 6 - Double(i))).rounded()), 1, 5, i % 4 < 2 ? 0xe8505b : 0xfff4e0) }
             }
-        } else if level == 0, falling == nil { sand(m, x - 6, y - 3, 13, 3); m.rect(x - 3, y - 5, 7, 2, 0xe6c07a) }
+        } else if level == 0, falling == nil { sand(m, x - 6, y - 3, 13, 3); m.rect(x - 3, y - 5, 7, 2, snowy ? 0xffffff : 0xe6c07a) }
         if let falling { // the wave
             let up = 32 * sin(min(1, falling / OfficeActivity.castleFalls) * .pi)
             for dx in stride(from: -38, to: 39, by: 2) {
@@ -443,7 +447,7 @@ enum OfficeRelaxArt {
     }
 
     static func dust(_ m: Pixmap, _ x: Int, _ y: Int, _ age: Double) {
-        for i in 0 ..< 6 { let d = age * 22; m.rect(x + Int(Double(i - 3) * d / 4), y - Int(d) + Int(age * age * 40), 2, 2, 0xe6c07a, 1 - age / 0.7) }
+        for i in 0 ..< 6 { let d = age * 22; m.rect(x + Int(Double(i - 3) * d / 4), y - Int(d) + Int(age * age * 40), 2, 2, OfficeChristmas.isOn ? 0xffffff : 0xe6c07a, 1 - age / 0.7) }
     }
 
     /// The sea closing round someone's shoulders.

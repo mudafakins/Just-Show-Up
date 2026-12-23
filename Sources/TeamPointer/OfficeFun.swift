@@ -13,6 +13,8 @@ enum OfficeThing: Hashable {
     case ball(Int)
     /// Someone to throw the ball to.
     case person(UUID)
+    /// Someone to throw a snowball at, and a room's Christmas tree: see OfficeFestive.swift.
+    case snowball(UUID), tree(Int)
     /// A deck chair to doze in, by its number in `OfficePlan.spots(0)`.
     case seat(Int)
     /// Room 3's daybed, or the hammock on the island.

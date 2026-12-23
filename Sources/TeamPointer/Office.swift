@@ -22,6 +22,8 @@ struct OfficePerson: Equatable {
     var react: String?, reactN = 0
     /// An `OfficeActivity`, and what they have in hand.
     var act: String?, item: String?, itemN = 0
+    /// An `OfficeGift`.
+    var wear: String?
 }
 
 /// One message on the team channel's "office" event. "hi" means my office is open, so
@@ -45,6 +47,8 @@ struct OfficeSignal: Codable, Equatable {
     var board: OfficeBoardNote?, boards: [Int]?
     /// Kind "me": see OfficeRelax.swift.
     var act: String?, item: String?, itemN: Int?
+    /// Kind "me": the gift they have on. Kind "snow" is a snowball `from` threw at `holder`; see OfficeFestive.swift.
+    var wear: String?
 
     var target: CGPoint? {
         guard let x, let y, x.isFinite, y.isFinite, x >= 0, y >= 0,
@@ -150,6 +154,7 @@ final class OfficeStore: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
+        loadGift()
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let window = OfficeWindow.shared.nsWindow, window.isVisible else { self?.music.silence(); return }
@@ -189,6 +194,7 @@ final class OfficeStore: ObservableObject {
             people[i].lie = myLie
             people[i].drink = myDrink
             people[i].react = myReaction; people[i].reactN = reactionCount
+            people[i].wear = myWear
             people[i].act = doing?.act.rawValue; people[i].item = doing?.item; people[i].itemN = doing?.itemN ?? 0
         }
         let places = Self.places(people)
@@ -388,7 +394,8 @@ final class OfficeStore: ObservableObject {
     func zone(of thing: OfficeThing) -> Int {
         switch thing {
         case .drink(let zone), .ball(let zone): return zone
-        case .person(let id): return walkers[id]?.person.room ?? 0
+        case .person(let id), .snowball(let id): return walkers[id]?.person.room ?? 0
+        case .tree(let room): return room
         case .seat, .relax: return 0
         case .coffee(let room), .hoop(let room), .game(_, let room): return room
         case .bed: return 3
@@ -423,6 +430,12 @@ final class OfficeStore: ObservableObject {
         if let more = playThing(at: p) { return more }
         if let zone = OfficePlan.isDrinks(p) { return .drink(zone) }
         if let room = OfficePlan.isCoffee(p) { return .coffee(room) }
+        if OfficeChristmas.isOn {
+            let near = walkers.values.map { staged($0, t) }.filter { w in
+                w.person.id != me && w.person.room == myRoom && abs(w.position.x - p.x) < 9 && p.y < w.position.y + 2 && p.y > w.position.y - 30
+            }
+            if let w = near.min(by: { abs($0.position.x - p.x) < abs($1.position.x - p.x) }) { return .snowball(w.person.id) }
+        }
         let others = walkers.filter { $0.key != me }.map(\.value.goal)
         func isFree(_ s: CGPoint) -> Bool { !others.contains { hypot($0.x - s.x, $0.y - s.y) < 1.5 } }
         if OfficePlan.isBed(p) { return isFree(OfficePlan.bed) ? .bed : nil }
@@ -451,6 +464,10 @@ final class OfficeStore: ObservableObject {
             guard let to = walkers[id] else { return }
             moveBall(w.person.room, holder: id, from: w.position, rest: OfficePlan.isOpen(to.position) ? to.position : OfficePlan.ballHome(w.person.room))
             OfficeSounds.toss()
+        case .snowball(let id): throwSnow(at: id)
+        case .tree(let room):
+            let others = walkers.filter { $0.key != me }.map(\.value.goal), spots = OfficePlan.treeSpots(room)
+            walk(to: spots.first { s in !others.contains { hypot($0.x - s.x, $0.y - s.y) < 6 } } ?? spots[0])
         case .lamp(let room): toggle(.lamp, room)
         case .party(let room): toggle(.party, room)
         case .fan(let room): toggle(.fan, room)
@@ -608,6 +625,7 @@ final class OfficeStore: ObservableObject {
                     if play.run.phase == .over { play.run = RooftopRun(seed: .random(in: 1 ... .max)) }
                     screen = .arcade
                 case .game(let game, let room): screen = .game(game, room)
+                case .tree(let room): prompt = .tree(room)
                 default: break
                 }
             }
@@ -684,6 +702,7 @@ final class OfficeStore: ObservableObject {
             case (.seat(let a), .sofa(let b)): glows = a / 3 == b
             case (.bed, .bed), (.arcade, .arcade): glows = true
             case (.relax(let a), .relax(let b)): glows = a == b
+            case (.tree(let a), .tree(let b)): glows = a == b
             case (.game(let a, let r), .game(let b, let s)): glows = a == b && r == s
             case (.lamp(let a), .lamp(let b)), (.fan(let a), .fan(let b)), (.music(let a), .music(let b)): glows = a == b
             default: glows = false
@@ -701,7 +720,10 @@ final class OfficeStore: ObservableObject {
             case .hoop(let room): OfficePlayArt.score(m, prop.x, prop.top, hoopScore(room))
             case .game(.coin, let room): OfficeGameArt.coin(m, prop.x, prop.top, room == myRoom ? games : nil, now)
             case .net(let room): if room == myRoom, let games { OfficeGameArt.tennisLive(m, prop.x - 23, prop.top + 2, games.tennis, t) }
-            case .tree: OfficeChristmas.treeLights(m, prop.x, prop.top, t)
+            case .tree(let room):
+                OfficeChristmas.treeLights(m, prop.x, prop.top, t)
+                OfficeFestiveArt.ornaments(m, prop.x, prop.top, ornaments(room))
+            case .game(.four, _): OfficeGameArt.fourLive(m, prop.x, prop.top, four, waiting: (fourSeat(0) == nil) != (fourSeat(1) == nil), t)
             default: break
             }
         }
@@ -721,6 +743,7 @@ final class OfficeStore: ObservableObject {
         // What people hold and throw, then what's over their heads.
         for w in people { cup(w, m, t); drawRelax(w, m, t) }
         for (ball, at) in zip(balls, places) where at.moving || holder(of: ball) != nil { draw(ball, at, m, t) }
+        drawSnow(m, t)
         for w in people { icons(w, m, t) }
         for w in people {
             guard let (kind, age) = showing(w.person.id, t) else { continue }
@@ -744,6 +767,10 @@ final class OfficeStore: ObservableObject {
 
     /// The cup in someone's hand, at their mouth, or still under the tap.
     private func cup(_ w: Walker, _ m: Pixmap, _ t: Double) {
+        if w.person.wear == OfficeGift.cookie.rawValue, w.person.drink == nil, !lies(w).lying, w.facing != .up {
+            let x = Int(w.position.x.rounded()), y = Int(w.position.y.rounded()), bite = Self.sips(t) && !w.isWalking
+            OfficeFestiveArt.cookie(m, bite ? x + 2 : x + (w.facing == .left ? -9 : 9), bite ? y - 13 + (w.isSeated ? 5 : 0) : y - 7 + (w.isSeated ? 5 : 0))
+        }
         guard let e = effects[w.person.id], let drink = e.drink, !lies(w).lying else { return }
         let age = t - e.drinkSince, x = Int(w.position.x.rounded()), y = Int(w.position.y.rounded())
         if age < 1.4, OfficePlan.atDrinks(w.position, w.person.room) {
@@ -800,12 +827,20 @@ final class OfficeStore: ObservableObject {
         if isSwimming(w.person.id, t) {
             // Only what's above the water.
             m.blit(OfficeSprites.person(OfficeLook(id: w.person.id, shirt: w.person.shirt), pose), x - 11, y - 30, rows: 19)
-            OfficeChristmas.hat(m, x - 11, y - 30, facing: pose.facing)
+            dress(w, m, x - 11, y - 30, facing: pose.facing, t)
             return
         }
         if !w.isSeated { m.ellipse(x, y, 7, 2, 0x0a0820, 0.35) }
         m.blit(OfficeSprites.person(OfficeLook(id: w.person.id, shirt: w.person.shirt), pose), x - 11, y - 30 + bob)
-        OfficeChristmas.hat(m, x - 11, y - 30 + bob, facing: pose.facing)
+        dress(w, m, x - 11, y - 30 + bob, facing: pose.facing, t)
+    }
+
+    /// The hat or gift someone has on, and any snow that hit them.
+    private func dress(_ w: Walker, _ m: Pixmap, _ x: Int, _ y: Int, facing: Int, _ t: Double) {
+        let gift = OfficeChristmas.isOn ? w.person.wear.flatMap(OfficeGift.init) : nil
+        if gift?.isHat != true { OfficeChristmas.hat(m, x, y, facing: facing) }
+        if let gift { OfficeFestiveArt.wear(m, x, y, gift, facing: facing, t) }
+        if let hit = play.snowedOn[w.person.id] { OfficeFestiveArt.snowed(m, x, y, t - hit) }
     }
 
     /// Where the space above someone's head starts.
@@ -1052,7 +1087,7 @@ struct OfficeView: View {
         if let note = office.note { return note }
         switch office.screen {
         case .board: return "Drag to draw · a small copy hangs on the wall · Esc closes"
-        case .game(let game, _): return game == .coin ? "Space flips the coin · Esc closes" : office.isPlayingGame ? "Esc leaves the game" : "Esc closes"
+        case .game(let game, _): return game == .coin ? "Space flips the coin · Esc closes" : game == .darts ? "Click to throw · Esc closes" : office.isPlayingGame ? "Esc leaves the game" : "Esc closes"
         case .arcade: return "Space or click to jump, hold to go higher · Esc closes"
         case nil: break
         }

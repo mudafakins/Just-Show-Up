@@ -1001,7 +1001,7 @@ final class TeamStore: ObservableObject {
                 hand: room > 0 && (withMe ? hands[t.id] != nil : info?.hand == true),
                 sharing: room > 0 && (withMe ? sharingTeammates.contains(t.id) : info?.sharing == true),
                 target: info?.target, drink: info?.drink, lie: info?.lie == true, react: info?.react, reactN: info?.reactN ?? 0,
-                act: info?.act, item: info?.item.flatMap { $0.count < 12 ? $0 : nil }, itemN: info?.itemN ?? 0
+                act: info?.act, item: info?.item.flatMap { $0.count < 12 ? $0 : nil }, itemN: info?.itemN ?? 0, wear: info?.wear
             ))
         }
         return people
@@ -1018,7 +1018,7 @@ final class TeamStore: ObservableObject {
                             talking: talking, muted: call != nil && isMuted, dnd: doNotDisturb, hand: isHandRaised, sharing: isSharingScreen,
                             drink: games.office.myDrink, lie: games.office.myLie ? true : nil,
                             react: games.office.myReaction, reactN: games.office.myReaction == nil ? nil : games.office.reactionCount,
-                            act: games.office.doing?.act.rawValue, item: games.office.doing?.item, itemN: games.office.doing?.itemN)
+                            act: games.office.doing?.act.rawValue, item: games.office.doing?.item, itemN: games.office.doing?.itemN, wear: games.office.myWear)
     }
 
     func receiveOffice(_ signal: OfficeSignal) {

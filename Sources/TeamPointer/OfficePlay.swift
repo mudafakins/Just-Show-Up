@@ -28,6 +28,10 @@ struct OfficeRecord: Codable, Equatable {
         case "music0", "music1", "music2", "music3": return v.count == 2 && v[0] <= Double(OfficeTune.all.count) && v[0] == v[0].rounded()
         case "castle": return v.count == 2 && v[0] <= Double(OfficeActivity.castleTop) && v[0] == v[0].rounded()
         case "arcade": return v == [Double(n)] && n < 1_000_000 && who != nil
+        case "darts": return v == [Double(n)] && n <= 180 && who != nil
+        case "four": return FourGame(v) != nil
+        case "fourA", "fourB": return v == [who == nil ? 0 : 1]
+        case "tree1", "tree2", "tree3": return OfficeOrnament.isSane(v)
         default: return PetKind(rawValue: key).map { v.count == 4 && v[3] <= 2 && $0.allows(CGPoint(x: v[1], y: v[2])) } ?? false
         }
     }
@@ -35,7 +39,7 @@ struct OfficeRecord: Codable, Equatable {
 
 /// What the small bar over the office is asking me.
 enum OfficePrompt: Equatable {
-    case pet(PetKind), music
+    case pet(PetKind), music, tree(Int)
 }
 
 /// What's open over the office.
@@ -89,6 +93,12 @@ struct OfficePlayState {
     // The arcade
     var run = RooftopRun(seed: .random(in: 1 ... .max))
     var runStep = 0.0, runEnded = 0.0, beatBest = false, arcadeHeld = false
+    // Games of the rooms: when the last disc fell, and my round of darts.
+    var fourSince = 0.0
+    var darts = DartsRound(), beatDarts = false
+    // Christmas fun
+    var gift: OfficeGiftOfDay?
+    var snow: [OfficeSnowball] = [], snowedOn: [UUID: Double] = [:]
     /// The self-test keeps the dog, or the others, out of its way.
     var petStays: CGPoint?
     var onlyDog = false
@@ -106,6 +116,7 @@ extension OfficeStore {
         case "ball": receiveBall(s)
         case "set": receiveRecord(s)
         case "board": receiveBoard(s)
+        case "snow": receiveSnow(s)
         default: break
         }
     }
@@ -134,6 +145,9 @@ extension OfficeStore {
 
     private func keep(_ r: OfficeRecord, still: Bool) {
         play.records[r.key] = r
+        // An open card or bar may be showing it.
+        if screen != nil || prompt != nil { objectWillChange.send() }
+        if r.key == "four", !still { fourMoved() }
         if let kind = PetKind(rawValue: r.key), !still, r.v[3] > 0 { play.pets[kind, default: OfficePet()].act = Int(r.v[3]); play.pets[kind]?.actSince = clock.timeIntervalSinceReferenceDate }
     }
 
@@ -176,7 +190,7 @@ extension OfficeStore {
     // MARK: Basketball
 
     /// Days since 2001, the same for everyone.
-    private var today: Double { (clock.timeIntervalSinceReferenceDate / 86_400).rounded(.down) }
+    var today: Double { (clock.timeIntervalSinceReferenceDate / 86_400).rounded(.down) }
     func hoopScore(_ room: Int) -> Int { play.records["hoop\(room)"].flatMap { $0.v[1] == today ? Int($0.v[0]) : nil } ?? 0 }
 
     static func chance(_ from: CGPoint, _ room: Int) -> Double {
@@ -219,6 +233,7 @@ extension OfficeStore {
 
     func playOn(_ t: Double, _ dt: Double, fresh: Bool) {
         movePets(t, dt, fresh: fresh)
+        moveSnow(t)
         playMusic(t, dt)
         for room in 1 ... 3 {
             let on = isOn(.party, room) && walkers.values.contains { $0.person.room == room }
@@ -230,6 +245,7 @@ extension OfficeStore {
         switch prompt {
         case .pet(let kind) where petZone(kind) != w.person.room: prompt = nil
         case .music where play.musicZone != w.person.room: prompt = nil
+        case .tree(let room) where room != w.person.room: prompt = nil
         default: break
         }
         switch screen {
@@ -238,6 +254,8 @@ extension OfficeStore {
         case .game(_, let room) where room != w.person.room: screen = nil
         default: break
         }
+        // A seat is only mine while the board is open.
+        if screen != .game(.four, 1) { leaveFour() }
         carryOutPetPlan(w)
     }
 
@@ -251,7 +269,8 @@ extension OfficeStore {
         for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
-        for room in 1 ... 3 { if let game = OfficeGame.at(p.x - Double(OfficePlan.left(room)), p.y) { return .game(game, room) } }
+        for room in 1 ... 3 { if let game = OfficeGame.at(p.x - Double(OfficePlan.left(room)), p.y, room) { return .game(game, room) } }
+        if let room = OfficePlan.isTree(p) { return .tree(room) }
         guard p.y < 86 else { return nil }
         for room in 1 ... 3 {
             let x = p.x - Double(OfficePlan.left(room))
@@ -277,6 +296,8 @@ extension OfficeStore {
         case .music(let z): tune(in: z).tune == 0 ? "Click to put some music on" : "Playing “\(OfficeTune.all[tune(in: z).tune - 1].name)” · click to change it"
         case .relax(let act): act.hint
         case .game(let game, _): gameHint(game)
+        case .snowball(let id): "Click to throw a snowball at \(walkers[id]?.person.name ?? "them")"
+        case .tree: "Click to decorate the tree" + (myGift == nil ? " and open today's gift" : "")
         case .arcade: "Click to play Rooftop Run" + (arcadeBest.map { " · team best: \($0.score)" + ($0.name.map { " by \($0)" } ?? "") } ?? "")
         default: nil
         }
@@ -297,6 +318,7 @@ struct OfficePromptBar: View {
                     choice(kind.food, "Feed") { office.carePet(kind, 2) }
                     let mine = office.petFollows(kind) != nil && office.petFollows(kind) == office.myID()
                     choice("🐾", mine ? kind.uncall : kind.call) { office.callPet(kind) }
+                case .tree: OfficeTreeChoices()
                 case .music:
                     let on = office.tune(in: office.play.musicZone).tune
                     ForEach(OfficeTune.all.indices, id: \.self) { i in

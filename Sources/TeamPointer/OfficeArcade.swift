@@ -159,7 +159,10 @@ extension OfficeStore {
     static let arcadeSpot = CGPoint(x: OfficePlan.left(3) + 14, y: 221)
     /// The team's best, and whose it is.
     var arcadeBest: (score: Int, name: String?)? {
-        play.records["arcade"].map { r in (Int(r.v[0]), r.who == myID() ? "you" : r.who.flatMap { walkers[$0]?.person.name }) }
+        best("arcade")
+    }
+    func best(_ key: String) -> (score: Int, name: String?)? {
+        play.records[key].map { r in (Int(r.v[0]), r.who == myID() ? "you" : r.who.flatMap { walkers[$0]?.person.name }) }
     }
     var someoneAtArcade: Bool {
         walkers.values.contains { $0.person.room == 3 && !$0.isWalking && abs($0.position.x - Self.arcadeSpot.x) < 9 && abs($0.position.y - Self.arcadeSpot.y) < 4 }
@@ -193,13 +196,15 @@ extension OfficeStore {
 
     /// A finished game: kept if it's the team's best. The score is also the count, so the highest always wins.
     func arcadeScore(_ score: Int) {
-        guard let me = myID() else { return }
-        play.beatBest = score > (arcadeBest?.score ?? 0)
-        guard play.beatBest else { return }
-        let record = OfficeRecord(key: "arcade", n: score, by: me, v: [Double(score)], who: me)
-        play.records["arcade"] = record
+        play.beatBest = keepBest("arcade", score)
+        if play.beatBest { OfficeSounds.cheer() }
+    }
+    func keepBest(_ key: String, _ score: Int) -> Bool {
+        guard let me = myID(), score > (best(key)?.score ?? 0) else { return false }
+        let record = OfficeRecord(key: key, n: score, by: me, v: [Double(score)], who: me)
+        play.records[key] = record
         send(OfficeSignal(kind: "set", from: me, record: record))
-        OfficeSounds.cheer()
+        return true
     }
 }
 

@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         runGamesSelfTestIfAsked()
         runHandsSelfTestIfAsked()
         runOfficeSelfTestIfAsked()
+        runFestiveSelfTestIfAsked()
         #endif
         #if DEBUG
         RingSelfTest.runIfAsked(team: team)
@@ -415,6 +416,7 @@ extension AppDelegate {
                     .write(to: folder.appendingPathComponent("tennis-side-b.png"))
                 print("GAMES-SELFTEST tennis side B drew without crashing")
             }
+            print("GAMES-SELFTEST open before closing: \(String(describing: office.screen)) window \(OfficeWindow.shared.nsWindow?.isVisible == true)")
             office.screen = nil
             print("GAMES-SELFTEST closing it leaves the court: \(!tennis.isPlayer)")
             exit(0)
@@ -843,7 +845,7 @@ extension AppDelegate {
 
             // The games in the rooms.
             people[0].room = 1; people[1].room = 1; both(11); joins = []
-            fun("every game can be reached in every room", (1 ... 3).allSatisfy { room in OfficeGame.allCases.allSatisfy { $0.spots(room).allSatisfy { OfficePlan.isFree($0) && OfficePlan.room(at: $0) == room } } })
+            fun("every game can be reached in every room", (1 ... 3).allSatisfy { room in OfficeGame.all(in: room).allSatisfy { $0.spots(room).allSatisfy { OfficePlan.isFree($0) && OfficePlan.room(at: $0) == room } } })
             click(office, l2 + 125, 138); both(3); fun("a court in a room I'm not in does nothing", office.screen == nil && joins.isEmpty)
             for (game, x, y) in [(OfficeGame.coin, 44.0, 62.0), (.tennis, 125, 138)] {
                 click(office, l1 + x, y); both(0.2); click(mate, l1 + x, y); both(8)
@@ -1014,7 +1016,29 @@ extension AppDelegate {
             office.note = nil
             office.screen = nil
             office.prompt = nil
-            office.send = { _ in }
+            // Shazz sits down to four in a row when I do, and whoever I hit throws one back.
+            office.send = { s in
+                Task { @MainActor in
+                    if s.kind == "snow", let to = s.holder {
+                        try? await Task.sleep(for: .seconds(1.1))
+                        office.receive(OfficeSignal(kind: "snow", from: to, holder: id(1)))
+                    } else if s.record?.key.hasPrefix("four") == true {
+                        try? await Task.sleep(for: .seconds(1))
+                        @MainActor func tell(_ key: String, _ v: [Double], _ who: UUID?) { office.receive(OfficeSignal(kind: "set", from: id(3), record: OfficeRecord(key: key, n: (office.play.records[key]?.n ?? 0) + 1, by: id(3), v: v, who: who))) }
+                        guard let mine = office.myFourSide else { return }
+                        if office.fourSeat(1 - mine) == nil { tell(mine == 0 ? "fourB" : "fourA", [1], id(3)); try? await Task.sleep(for: .seconds(0.6)) }
+                        let g = office.four
+                        guard !g.isOver, g.turn != mine, office.fourSeat(1 - mine) == id(3) else { return }
+                        func wins(_ c: Int, _ side: Int) -> Bool { var a = g; if a.turn != side { a = FourGame([Double(1 - a.starter)] + a.moves.map(Double.init)) ?? a }; return a.drop(c) && a.winner == side }
+                        let open = (0 ..< FourGame.columns).filter { g.stacks[$0].count < FourGame.rows }
+                        if let c = open.first(where: { wins($0, 1 - mine) }) ?? open.randomElement() { var n = g; _ = n.drop(c); tell("four", n.shared, nil) }
+                    }
+                }
+            }
+            for (room, list) in [(1, [1, 3, 2, 5]), (2, [2, 4, 1]), (3, [5, 3])] {
+                office.receive(OfficeSignal(kind: "set", from: id(2), record: OfficeRecord(key: "tree\(room)", n: 1, by: id(2), v: [Double(list.count)] + (0 ..< 12).map { $0 < list.count ? Double(list[$0]) : 0 }, who: nil)))
+            }
+            people[2].wear = "scarf"; people[4].wear = "antlers"; people[5].wear = "crown"; people[6].wear = "muffs"; people[3].wear = "elf"
             var tick = 0
             while true {
                 try? await Task.sleep(for: .seconds(2.5))
@@ -1039,6 +1063,7 @@ extension AppDelegate {
                     office.receive(OfficeSignal(kind: "board", from: id(2), board: .init(room: 1, wipes: 0, lines: [.init(id: "heart", by: id(2), n: 1, c: 2, p: heart)])))
                 }
                 if tick % 12 == 6 { people[7].lie.toggle() }
+                if tick % 7 == 2 { office.receive(OfficeSignal(kind: "snow", from: id(2), holder: id(3))) }
                 // Some of them take it easy.
                 func busy(_ i: Int, _ act: OfficeActivity, _ spot: Int, _ items: [String]) {
                     people[i].act = act.rawValue; people[i].target = act.spots[spot]; people[i].item = items[tick % items.count]; people[i].itemN = tick
@@ -1051,6 +1076,168 @@ extension AppDelegate {
                     let r = office.play.records["castle"], t = Date().timeIntervalSinceReferenceDate
                     if t - (r?.v[1] ?? 0) > 8 { office.receive(OfficeSignal(kind: "set", from: id(8), record: OfficeRecord(key: "castle", n: (r?.n ?? 0) + 1, by: id(8), v: [Double(office.castle(t).level + 1), t], who: nil))) }
                 }
+            }
+        }
+    }
+
+    /// `--office-festive-selftest <folder>`: four in a row, darts and the Christmas fun,
+    /// between two pretend screens.
+    @MainActor func runFestiveSelfTestIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--office-festive-selftest"), i + 1 < args.count else { return }
+        let folder = URL(fileURLWithPath: args[i + 1])
+        Task { @MainActor in
+            func check(_ what: String, _ ok: Bool) { print("FESTIVE-SELFTEST \(ok ? "ok  " : "FAIL") \(what)") }
+            func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "%08X-1111-4111-8111-%012X", n &* 0x9E3779, n))! }
+            OfficeSounds.isOn = false
+            let office = team.games.office, mate = OfficeStore()
+            var people = ["Me", "Akshat", "Shazz", "Aakriti", "Yamla", "Noor"].enumerated().map { n, name in
+                OfficePerson(id: id(n + 1), name: name, shirt: [0xff5c8a, 0x4d8dff, 0xff9f43, 0xa46bf5, 0xf7d046, 0x3fb8c4][n], room: [1, 1, 1, 1, 2, 0][n])
+            }
+            var joins = 0, now = Date() + 1, shots: [OfficeSignal] = []
+            func wire(_ s: OfficeSignal) -> OfficeSignal { try! JSONDecoder().decode(OfficeSignal.self, from: JSONEncoder().encode(s)) }
+            for (s, me, other, o) in [(office, 1, 2, mate), (mate, 2, 1, office)] {
+                s.savesChoices = false
+                s.sayHi = {}
+                s.myID = { id(me) }
+                s.join = { _ in joins += 1 }; s.leave = { joins += 1 }
+                s.play.petStays = CGPoint(x: 460, y: 312); s.play.onlyDog = true
+                s.roster = { [unowned o] in people.map { p in
+                    guard p.id == id(other) else { return p }
+                    var p = p; p.target = o.myTarget; p.lie = o.myLie; p.drink = o.myDrink; p.wear = o.myWear; return p
+                } }
+                s.send = { [unowned o] in shots.append($0); o.receive(wire($0)) }
+            }
+            @MainActor func both(_ seconds: Double) { for _ in 0 ..< Int(seconds * 30) { now += 1.0 / 30; office.step(now: now); mate.step(now: now) } }
+            @MainActor func click(_ s: OfficeStore, _ x: Double, _ y: Double) { s.click(CGPoint(x: x, y: y)) }
+            @MainActor func picture(_ name: String, _ hour: Double = 12) {
+                office.hourOverride = hour
+                if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png")) }
+                office.hourOverride = nil
+            }
+            let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2)), l3 = Double(OfficePlan.left(3))
+            both(1)
+
+            // Four in a row: the rules first, against a slow and simple count.
+            var wrong = 0, wins = 0, draws = 0
+            for _ in 0 ..< 400 {
+                var g = FourGame(starter: .random(in: 0 ... 1))
+                while !g.isOver { _ = g.drop(.random(in: 0 ..< 7)) }
+                func at(_ c: Int, _ r: Int) -> Int? { g.stacks.indices.contains(c) && g.stacks[c].indices.contains(r) ? g.stacks[c][r] : nil }
+                var found: Int?
+                for c in 0 ..< 7 { for r in 0 ..< 6 { for (dx, dy) in [(1, 0), (0, 1), (1, 1), (1, -1)] { if let w = at(c, r), (1 ... 3).allSatisfy({ at(c + dx * $0, r + dy * $0) == w }) { found = w } } } }
+                if found != g.winner || FourGame(g.shared) != g || FourGame(g.shared + [3]) != nil { wrong += 1 }
+                if g.winner == nil { draws += 1 } else { wins += 1 }
+            }
+            check("four: the winner is right in 400 random games (\(wins) won, \(draws) drawn, \(wrong) wrong)", wrong == 0 && wins > 0)
+            var unreached = 0
+            for room in 1 ... 3 {
+                for to in OfficeGame.all(in: room).flatMap({ $0.spots(room) }) + OfficePlan.treeSpots(room) {
+                    let end = OfficePlan.path(from: OfficePlan.ballHome(room), to: to, clear: true).last ?? .zero
+                    if !OfficePlan.isFree(to) || OfficePlan.room(at: to) != room || hypot(end.x - to.x, end.y - to.y) >= 1 { unreached += 1; print("FESTIVE-SELFTEST unreached", room, to) }
+                }
+            }
+            check("every game and tree can be reached", unreached == 0)
+            click(office, l1 + 45, 130); both(0.3); click(mate, l1 + 45, 130); both(8)
+            check("we both walk to the table and it opens", office.screen == .game(.four, 1) && mate.screen == .game(.four, 1) && office.myTarget != mate.myTarget)
+            office.sitAtFour(); both(0.2)
+            check("I sit, my teammate sees me waiting", office.myFourSide == 0 && mate.fourSeat(0) == id(1))
+            office.dropFour(3); check("no moves before someone joins", office.four.moves.isEmpty)
+            mate.sitAtFour(); both(0.2)
+            let first = office.four.turn == 0 ? office : mate, second = first === office ? mate : office
+            second.dropFour(0); check("not my turn, no move", office.four.moves.isEmpty)
+            for c in [0, 1, 2] { first.dropFour(c); second.dropFour(c); both(0.4) }
+            await showWindow(office, "four"); picture("four-room")
+            first.dropFour(3); both(0.8)
+            check("four along the bottom wins, on both screens", first.four.winner == first.myFourSide && second.four == first.four && second.four.line.count == 4)
+            second.dropFour(5); check("nothing after the end", first.four.moves.count == 7)
+            await showWindow(office, "four-won")
+            second.newFour(); both(0.2); check("a new game, the other begins", office.four.moves.isEmpty && mate.four == office.four && office.four.turn == second.myFourSide)
+            office.receive(OfficeSignal(kind: "set", from: id(3), record: OfficeRecord(key: "four", n: 900, by: id(3), v: [0, 9], who: nil)))
+            office.receive(OfficeSignal(kind: "set", from: id(3), record: OfficeRecord(key: "fourA", n: 900, by: id(3), v: [1], who: nil)))
+            check("nonsense ignored", office.four.moves.isEmpty && office.fourSeat(0) == id(1))
+            office.screen = nil; both(0.3); check("closing it gives up my seat", mate.fourSeat(0) == nil && mate.fourSeat(1) == id(2))
+            people[1].room = 2; both(0.4); check("so does leaving the room", office.fourSeat(1) == nil && mate.screen == nil)
+
+            // Darts
+            func on(_ turn: Double, _ r: Double) -> Int { let a = turn * 2 * .pi / 20; return DartsRound.score(sin(a) * r, -cos(a) * r) }
+            let aims: [(turn: Double, r: Double, score: Int)] = [(0, 0.4, 20), (1, 0.8, 1), (0, 0.61, 60), (5, 0.95, 12), (10, 0.4, 3), (15, 0.61, 33), (19, 0.4, 5), (0, 0.03, 50), (7, 0.1, 25), (3, 1.05, 0)]
+            let missed = aims.filter { on($0.turn, $0.r) != $0.score }
+            check("darts: the scores \(missed)", missed.isEmpty)
+            var misplaced = 0
+            for n in 0 ..< 20 { for side in [-0.45, 0.45] where on(Double(n) + side, 0.4) != DartsRound.numbers[n] { misplaced += 1 } }
+            check("darts: every number is where the board shows it", misplaced == 0)
+            people[0].room = 2; both(10); click(office, l2 + 26, 120); both(8)
+            check("I walk to the darts and they open", office.screen == .game(.darts, 2))
+            for (x, y) in [(0.0, -0.61), (0.02, 0.0), (0.3, 0.25)] { office.throwDart(x, y); office.throwDart(x, y); both(0.7) }
+            let total = office.play.darts.total
+            check("three darts, not more (\(total))", office.play.darts.darts.count == 3 && total > 110 && office.play.beatDarts && mate.dartsBest?.score == total && mate.dartsBest?.name == "Me")
+            office.start(); try? await Task.sleep(for: .seconds(0.1)); office.stop()
+            let round = office.play.darts // the test's clock runs ahead of the window's
+            office.play.darts.darts = round.darts.map { .init(x: $0.x, y: $0.y, at: 0) }
+            await showWindow(office, "darts"); picture("darts-room"); office.play.darts = round
+            both(2); office.throwDart(0, 0); check("a click clears the board", office.play.darts.darts.isEmpty)
+            check("a lower score doesn't replace it", !office.keepBest("darts", 20) && office.dartsBest?.score == total)
+            office.receive(OfficeSignal(kind: "set", from: id(3), record: OfficeRecord(key: "darts", n: 181, by: id(3), v: [181], who: id(3)))); check("nor one nobody can get", office.dartsBest?.score == total)
+            office.screen = nil
+
+            // The tree and the gift
+            for room in 1 ... 3 {
+                people[0].room = room; people[1].room = room; both(11)
+                let x = room == 3 ? l3 + 116 : Double(OfficePlan.left(room)) + 166
+                click(office, x, 225); both(8)
+                check("I walk to Room \(room)'s tree and it asks", office.prompt == .tree(room))
+                for n in 0 ..< (room == 1 ? 14 : 5) { office.hang(OfficeOrnament.allCases[n % 5]) }
+            }
+            check("everyone sees the ornaments; a full tree makes room", mate.ornaments(1).compactMap { $0 }.count == 12 && mate.ornaments(1) == office.ornaments(1) && mate.ornaments(2).compactMap { $0 }.count == 5 && mate.ornaments(1)[0] == .cane && mate.ornaments(1)[1] == .bell)
+            office.receive(OfficeSignal(kind: "set", from: id(3), record: OfficeRecord(key: "tree1", n: 900, by: id(3), v: [3] + [Double](repeating: 9, count: 12), who: nil)))
+            check("made-up ornaments ignored", office.ornaments(1).compactMap { $0 }.count == 12)
+            office.play.random = { 0.1 }
+            office.openGift(); both(0.3)
+            check("a gift, seen by my teammate", office.myWear == "scarf" && mate.walkers[id(1)]?.person.wear == "scarf")
+            office.play.random = { 0.9 }; office.openGift(); check("only one a day", office.myGift?.kind == .scarf)
+            office.wearGift(false); both(0.1); check("I can take it off", mate.walkers[id(1)]?.person.wear == nil)
+            office.play.gift?.day -= 1; check("tomorrow there's another", office.myGift == nil && { office.openGift(); return office.myWear == "cookie" }())
+            both(OfficeGift.cookieSeconds + 1); check("a cookie gets eaten", office.myWear == nil)
+            await showWindow(office, "tree")
+
+            // Snowballs, on the snow.
+            for i in people.indices { people[i].room = 0 }
+            office.prompt = nil; both(14); joins = 0
+            click(office, 200, 330); click(mate, 300, 334); both(5); shots = []
+            let him = office.walkers[id(2)]!.position
+            check("pointing at a teammate offers a snowball", office.thing(at: CGPoint(x: him.x, y: him.y - 12)) == .snowball(id(2)))
+            click(office, him.x, him.y - 12); click(office, him.x, him.y - 12); both(0.25); picture("snowball")
+            check("one at a time, flying on both screens", shots.count == 1 && office.play.snow.count == 1 && mate.play.snow.count == 1)
+            both(0.5); picture("snowball-hit")
+            check("it lands, and they are told", mate.play.snowedOn[id(2)] != nil && mate.note?.contains("snowball") == true && office.myTarget != nil && office.walkers[id(1)]!.isWalking == false)
+            for _ in 0 ..< 30 { office.receive(OfficeSignal(kind: "snow", from: id(3), holder: id(1))) }
+            check("a flood is held back", office.play.snow.filter { $0.from == id(3) }.count == 1)
+            both(7); check("then the snow is gone", office.play.snow.isEmpty && office.play.snowedOn.isEmpty)
+            people[2].room = 3; both(8); office.receive(OfficeSignal(kind: "snow", from: id(3), holder: id(1))); check("not from another room", office.play.snow.isEmpty)
+            check("a teammate in another room isn't a target: clicking there still joins", { let p = office.walkers[id(3)]!.position; return office.thing(at: CGPoint(x: p.x, y: p.y - 12)) != .snowball(id(3)) }())
+            check("nothing here joined or left a call", joins == 0)
+
+            // Every gift, from every side, and the beach at four times of day.
+            for (i, gift) in OfficeGift.allCases.enumerated() { people[i].room = 0; people[i].wear = gift.rawValue; people[i].target = CGPoint(x: 150 + Double(i) * 44, y: 334) }
+            office.roster = { people }; office.myID = { nil }; both(10); picture("gifts")
+            for i in people.indices { people[i].target!.x += i % 2 == 0 ? 22 : -22 }; both(0.15); picture("gifts-walking")
+            for i in people.indices { people[i].target!.y = 304 }; both(0.6); picture("gifts-back")
+            both(5)
+            for (name, hour) in [("morning", 7.0), ("day", 12), ("sunset", 18.5), ("night", 23)] {
+                office.hourOverride = hour
+                await showWindow(office, "snow-" + name)
+            }
+            exit(0)
+
+            @MainActor func showWindow(_ office: OfficeStore, _ name: String) async {
+                let was = (office.roster, office.send)
+                OfficeWindow.shared.show(office, team: team, activate: false)
+                try? await Task.sleep(for: .seconds(0.9))
+                await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent(name + ".png"))
+                office.stop()
+                (office.roster, office.send) = was
+                now = max(now, Date())
             }
         }
     }
