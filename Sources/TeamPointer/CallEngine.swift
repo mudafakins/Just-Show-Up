@@ -37,7 +37,7 @@ final class CallEngine {
     var onSpeakersChanged: ((Set<UUID>) -> Void)?
     /// A teammate in the room played a soundboard clip (its ringtone id), or "stop".
     var onSoundboard: ((String) -> Void)?
-    /// A games message (coin flip, ping pong) from someone in my room.
+    /// A games message (coin flip, tennis) from someone in my room.
     var onGame: ((Data, UUID) -> Void)?
     /// A raise-hand message from someone in my room.
     var onHands: ((Data, UUID) -> Void)?
@@ -157,7 +157,7 @@ final class CallEngine {
     }
 
     /// Sends a games message to everyone else in the room. Unreliable for the fast
-    /// ping pong updates (a late one is useless), reliable for everything else.
+    /// tennis updates (a late one is useless), reliable for everything else.
     func sendGame(_ data: Data, reliable: Bool) {
         guard let room else { return }
         Task {

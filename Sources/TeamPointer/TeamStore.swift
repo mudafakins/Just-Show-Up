@@ -88,7 +88,7 @@ final class TeamStore: ObservableObject {
     // Rooms
     /// Set while I'm in a room.
     @Published var call: CallState? {
-        // Leaving or switching rooms ends my place at the ping pong table.
+        // Leaving or switching rooms ends my place on the tennis court.
         didSet {
             if oldValue?.room != call?.room || oldValue?.isConnecting != call?.isConnecting { games.peersChanged() }
             // Raised hands belong to one room: leaving or switching clears them all, mine too.
@@ -159,7 +159,7 @@ final class TeamStore: ObservableObject {
     private var networkKey: String?
     private var isReconnecting = false
     private let engine = CallEngine()
-    /// Coin flip and ping pong with the people in my room.
+    /// Coin flip and tennis with the people in my room.
     let games = GameStore()
 
     init() {
@@ -192,7 +192,7 @@ final class TeamStore: ObservableObject {
         games.openWindow = { [weak self] in
             guard let self else { return }
             // Someone else flipped: show it without stealing focus from what I'm doing.
-            GamesWindow.shared.show(self.games, activate: false)
+            OfficeWindow.shared.show(self.games.office, team: self, activate: false)
         }
         games.office.myID = { [weak self] in self?.me?.id }
         games.office.roster = { [weak self] in self?.officeRoster() ?? [] }
@@ -861,12 +861,6 @@ final class TeamStore: ObservableObject {
         callerGoneCheck?.cancel()
         callerGoneCheck = nil
         Ringtone.stop()
-    }
-
-    /// Opens the Games window (coin flip, ping pong and tennis).
-    func showGames() {
-        isShowingSoundboard = false
-        GamesWindow.shared.show(games)
     }
 
     /// Opens the virtual office in its own window.

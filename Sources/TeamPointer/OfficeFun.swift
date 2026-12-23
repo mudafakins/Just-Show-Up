@@ -19,6 +19,8 @@ enum OfficeThing: Hashable {
     case bed
     // See OfficePlay.swift
     case lamp(Int), party(Int), fan(Int)
+    /// The coin or the tennis court in a room.
+    case game(OfficeGame, Int)
     /// A room's basketball hoop.
     case hoop(Int)
     case pet

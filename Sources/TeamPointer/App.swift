@@ -278,7 +278,7 @@ extension AppDelegate {
 #if DEBUG
 extension AppDelegate {
     /// `--games-selftest <folder>`: opens the panel and the Games window, flips the coin,
-    /// plays ping pong against a pretend opponent, saves pictures and quits.
+    /// plays tennis against the computer, saves pictures and quits.
     /// Fakes a room with two teammates, raises hands in order, snaps the panel, then
     /// checks that talking for a moment lowers my hand and a short "mm-hm" doesn't.
     @MainActor func runHandsSelfTestIfAsked() {
@@ -342,14 +342,29 @@ extension AppDelegate {
             games.send = { _, _ in }
             games.nameFor = { $0 == bot ? "Akshat" : "Prady" }
             games.colorFor = { $0 == bot ? .blue : .pink }
-            team.showGames()
+            let office = games.office
+            office.myID = { me }
+            office.roster = { [(me, "Prady", 0xff5c8a, 0), (bot, "Akshat", 0x4d8dff, 1)].map { p in
+                var one = OfficePerson(id: p.0, name: p.1, shirt: p.2, room: 1)
+                if office.screen == .game(.tennis, 1) { one.target = OfficeGame.tennis.spots(1)[p.3] }
+                return one
+            } }
+            office.send = { _ in }
+            office.sayHi = {}
+            // A teammate's flip opens the office by itself.
+            games.receive(try! JSONEncoder().encode(GameMessage(t: .coin, heads: true, flip: "test")), from: bot)
+            print("GAMES-SELFTEST a teammate's flip: window \(OfficeWindow.shared.nsWindow?.isVisible == true) screen \(String(describing: office.screen))")
+            try? await Task.sleep(for: .seconds(GameStore.flipDuration + 4.6))
+            print("GAMES-SELFTEST and it closes again: \(office.screen == nil)")
+            team.showOffice()
+            office.screen = .game(.coin, 1)
             try? await Task.sleep(for: .seconds(0.5))
             for round in 1 ... 2 {
                 games.flipCoin()
                 let start = Date()
                 for (label, at) in [("rising", 0.2), ("top", 0.6), ("falling", 1.05), ("bounce", 1.4), ("settled", 2.5)] {
                     try? await Task.sleep(for: .seconds(max(0, at - Date().timeIntervalSince(start))))
-                    await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("coin\(round)-\(label).png"))
+                    await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("coin\(round)-\(label).png"))
                 }
                 print("GAMES-SELFTEST coin \(round): \(games.coinHeads ? "heads" : "tails")")
             }
@@ -361,28 +376,10 @@ extension AppDelegate {
             }
             print("GAMES-SELFTEST coin faces: \(mismatches) mismatches in 200")
 
-            games.tab = .pong
-            games.play()
-            print("GAMES-SELFTEST seat: left=\(games.left == me) right=\(games.right == nil ? "empty" : "taken")")
-            games.debugAddBot(bot)
-            // Move my paddle toward the ball, like a person would.
-            let follow = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
-                MainActor.assumeIsolated { games.pointer(at: games.ball.y + 0.03) }
-            }
-            RunLoop.main.add(follow, forMode: .common)
-            try? await Task.sleep(for: .seconds(5))
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("pong.png"))
-            print("GAMES-SELFTEST after 5 s: phase=\(games.phase.rawValue) score=\(games.scoreL):\(games.scoreR) ball=\(String(format: "%.2f,%.2f", games.ball.x, games.ball.y))")
-            try? await Task.sleep(for: .seconds(15))
-            print("GAMES-SELFTEST after 20 s: phase=\(games.phase.rawValue) score=\(games.scoreL):\(games.scoreR)")
-            games.receive(try! JSONEncoder().encode(GameMessage(t: .leave)), from: bot)
-            print("GAMES-SELFTEST opponent left: phase=\(games.phase.rawValue) winner=\(games.winner == me ? "me" : "other")")
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("pong-over.png"))
-
             // Tennis against each computer level, with a pretend me who runs to the
             // ball, swings and sometimes lobs.
+            office.screen = .game(.tennis, 1)
             let tennis = games.tennis
-            games.tab = .tennis
             games.isInRoom = { false }
             let player = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
                 MainActor.assumeIsolated {
@@ -400,12 +397,13 @@ extension AppDelegate {
                 tennis.playComputer(level)
                 try? await Task.sleep(for: .seconds(level == .medium ? 4 : 20))
                 if level == .medium {
-                    await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis.png"))
+                    await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis.png"))
                     try? await Task.sleep(for: .seconds(16))
                 }
                 print("GAMES-SELFTEST tennis vs \(level.rawValue) after 20 s: phase=\(tennis.phase.rawValue) me \(tennis.scoreA) : \(tennis.scoreB) computer")
             }
-            await snap(GamesWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis-later.png"))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis-later.png"))
+            if let image = office.picture(now: Date()) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("room-tennis.png")) }
             // Two people: I'm on side B, so my court is drawn turned round.
             if tennis.isPlayer { tennis.leaveTable() }
             tennis.a = bot
@@ -417,6 +415,8 @@ extension AppDelegate {
                     .write(to: folder.appendingPathComponent("tennis-side-b.png"))
                 print("GAMES-SELFTEST tennis side B drew without crashing")
             }
+            office.screen = nil
+            print("GAMES-SELFTEST closing it leaves the court: \(!tennis.isPlayer)")
             exit(0)
         }
     }
@@ -796,6 +796,18 @@ extension AppDelegate {
             await hear(0, 0, 0.3); fun("stopping it", deck.heard == nil)
             OfficeSounds.isOn = false
 
+            // The games in the rooms.
+            people[0].room = 1; people[1].room = 1; both(11); joins = []
+            fun("every game can be reached in every room", (1 ... 3).allSatisfy { room in OfficeGame.allCases.allSatisfy { $0.spots(room).allSatisfy { OfficePlan.isFree($0) && OfficePlan.room(at: $0) == room } } })
+            click(office, l2 + 125, 138); both(3); fun("a court in a room I'm not in does nothing", office.screen == nil && joins.isEmpty)
+            for (game, x, y) in [(OfficeGame.coin, 44.0, 62.0), (.tennis, 125, 138)] {
+                click(office, l1 + x, y); both(0.2); click(mate, l1 + x, y); both(8)
+                fun("I walk to the \(game.title.lowercased()) and it opens, my teammate takes another place", office.screen == .game(game, 1) && mate.screen == .game(game, 1) && office.myTarget != mate.myTarget)
+                office.screen = nil; mate.screen = nil
+            }
+            office.screen = .game(.tennis, 1); people[0].room = 2; both(3); fun("leaving the room closes the game", office.screen == nil)
+            fun("and none of it joined a call", joins.isEmpty)
+
             // Round three: campfire, fishing, sandcastle, swimming.
             for i in people.indices.dropFirst(2) { people[i].target = nil; people[i].lie = false }
             people[0].room = 0; people[1].room = 0; office.prompt = nil; mate.prompt = nil; both(12); joins = []
@@ -943,6 +955,13 @@ extension AppDelegate {
             @MainActor func enter(_ n: Int) { people[0].room = n; team.call = n == 0 ? nil : CallState(room: "preview", number: n, connected: [], isConnecting: false) }
             office.join = { enter($0) }
             office.leave = { enter(0) }
+            let games = team.games
+            games.myID = { id(1) }
+            games.roomPeers = { [id(2), id(3)] }
+            games.nameFor = { who in people.first { $0.id == who }?.name ?? "Teammate" }
+            games.colorFor = { [id(1): Color.pink, id(2): .blue][$0] ?? .orange }
+            games.send = { _, _ in }
+            games.openWindow = {}
             enter(1)
             people[1].room = 1; people[2].room = 1; people[8].room = 0
             for i in people.indices { people[i].drink = nil; people[i].lie = false; people[i].react = nil }

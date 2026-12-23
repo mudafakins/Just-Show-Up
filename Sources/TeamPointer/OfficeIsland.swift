@@ -177,7 +177,7 @@ enum IslandScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), music(Int), arcade, relax(OfficeActivity) }
+        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), game(OfficeGame, Int), net(Int), music(Int), arcade, relax(OfficeActivity) }
     }
 
     static let props: [Prop] = {
@@ -191,6 +191,9 @@ enum IslandScenery {
             for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
             all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : OfficePlayArt.arcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
             all.append(Prop(picture: OfficePlayArt.boombox, x: x + 77, top: 49, y: 85, use: .music(room)))
+            all.append(Prop(picture: OfficeGameArt.stand, x: x + 37, top: 50, y: 77, use: .game(.coin, room)))
+            all.append(Prop(picture: OfficeGameArt.court, x: x + 115, top: 126, y: 58, use: .game(.tennis, room)))
+            all.append(Prop(picture: OfficeGameArt.net, x: x + 138, top: 124, y: 146, use: .net(room)))
             all.append(Prop(picture: OfficePlayArt.hoop, x: x + 76, top: 21, y: 57, use: .hoop(room)))
             all.append(Prop(picture: coffeeMachine, x: x + 24, top: 206, y: 243, use: .coffee(room)))
             all.append(Prop(picture: jug, x: x + 37, top: 206, y: 243, use: .drink(room)))

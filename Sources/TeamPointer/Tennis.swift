@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Tennis for two people in a room (everyone else watching), or against the computer.
-// Same set-up as ping pong: the first player (side A) is the referee and runs the
+// The first player (side A) is the referee and runs the
 // ball, the score, the serve and the computer player; the second player (side B)
 // sends where they stand and when they swing.
 //
@@ -757,7 +757,7 @@ struct TennisView: View {
             message(w == tennis.me ? "You win! 🎾" : "\(tennis.name(w)) wins!")
         } else if tennis.a == nil || tennis.b == nil {
             message(tennis.isPlayer ? "Waiting for someone to join…"
-                    : host?.isInRoom() == true ? "Click Play, or play the computer." : "Play the computer, or join a room to play a teammate.")
+                    : host?.isInRoom() == true ? "Click Play, or play the computer." : "Play the computer while the call connects.")
         } else if tennis.phase == .serving, tennis.server == tennis.me {
             message("Your serve: click to serve")
         }

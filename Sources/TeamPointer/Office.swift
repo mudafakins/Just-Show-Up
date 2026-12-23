@@ -110,7 +110,11 @@ final class OfficeStore: ObservableObject {
     @Published var prompt: OfficePrompt?
     /// Something to tell me for a moment, in place of the hint.
     @Published var note: String?
-    @Published var screen: OfficeScreen?
+    @Published var screen: OfficeScreen? {
+        didSet { if case .game(let game, _) = oldValue, screen != oldValue { leaveGame(game) } }
+    }
+    /// The coin and tennis; they travel over the call.
+    weak var games: GameStore?
     @Published var doing: OfficeDoing?
     let music = OfficeMusic()
     /// Music in the office, on or off just for me.
@@ -386,7 +390,7 @@ final class OfficeStore: ObservableObject {
         case .drink(let zone), .ball(let zone): return zone
         case .person(let id): return walkers[id]?.person.room ?? 0
         case .seat, .relax: return 0
-        case .coffee(let room), .hoop(let room): return room
+        case .coffee(let room), .hoop(let room), .game(_, let room): return room
         case .bed: return 3
         case .lamp(let room), .party(let room), .fan(let room): return room
         case .pet: return petZone
@@ -458,6 +462,9 @@ final class OfficeStore: ObservableObject {
         case .arcade:
             let taken = walkers.contains { $0.key != me && hypot($0.value.goal.x - Self.arcadeSpot.x, $0.value.goal.y - Self.arcadeSpot.y) < 6 }
             walk(to: CGPoint(x: Self.arcadeSpot.x + (taken ? 14 : 0), y: Self.arcadeSpot.y))
+        case .game(let game, let room):
+            let others = walkers.filter { $0.key != me }.map(\.value.goal), spots = game.spots(room)
+            walk(to: spots.first { s in !others.contains { hypot($0.x - s.x, $0.y - s.y) < 6 } } ?? spots[spots.count - 1])
         case .seat, .bed:
             let spot: CGPoint
             if case .seat(let i) = thing { spot = OfficePlan.spots(0)[i].point } else { spot = OfficePlan.bed }
@@ -600,6 +607,7 @@ final class OfficeStore: ObservableObject {
                 case .arcade:
                     if play.run.phase == .over { play.run = RooftopRun(seed: .random(in: 1 ... .max)) }
                     screen = .arcade
+                case .game(let game, let room): screen = .game(game, room)
                 default: break
                 }
             }
@@ -674,6 +682,7 @@ final class OfficeStore: ObservableObject {
             case (.seat(let a), .sofa(let b)): glows = a / 3 == b
             case (.bed, .bed), (.arcade, .arcade): glows = true
             case (.relax(let a), .relax(let b)): glows = a == b
+            case (.game(let a, let r), .game(let b, let s)): glows = a == b && r == s
             case (.lamp(let a), .lamp(let b)), (.fan(let a), .fan(let b)), (.music(let a), .music(let b)): glows = a == b
             default: glows = false
             }
@@ -688,6 +697,8 @@ final class OfficeStore: ObservableObject {
                 let c = castle(t), at = OfficeActivity.castlePlace
                 OfficeRelaxArt.sandcastle(m, Int(at.x), Int(at.y), c.level, falling: c.falling, t)
             case .hoop(let room): OfficePlayArt.score(m, prop.x, prop.top, hoopScore(room))
+            case .game(.coin, let room): OfficeGameArt.coin(m, prop.x, prop.top, room == myRoom ? games : nil, now)
+            case .net(let room): if room == myRoom, let games { OfficeGameArt.tennisLive(m, prop.x - 23, prop.top + 2, games.tennis, t) }
             case .tree: OfficeChristmas.treeLights(m, prop.x, prop.top, t)
             default: break
             }
@@ -771,6 +782,7 @@ final class OfficeStore: ObservableObject {
         let seed = Double(OfficeLook.hash(w.person.id) % 1000)
         var pose = OfficeSprites.Pose()
         pose.facing = w.facing.rawValue
+        if !w.isWalking, !w.isSeated, let look = OfficeGame.facing(at: w.position, room: w.person.room) { pose.facing = look.rawValue }
         pose.sitting = w.isSeated
         if w.isWalking { pose.step = [0, 1, 0, 2][Int(w.walked / 6) % 4] }
         pose.blink = (t + seed).truncatingRemainder(dividingBy: 3.7) < 0.13
@@ -894,7 +906,7 @@ final class OfficeWindow {
     var nsWindow: NSWindow? { window }
     private static let size = NSSize(width: 976, height: 776)
 
-    func show(_ office: OfficeStore, team: TeamStore) {
+    func show(_ office: OfficeStore, team: TeamStore, activate: Bool = true) {
         if window == nil {
             let w = NSWindow(
                 contentRect: NSRect(origin: .zero, size: Self.size),
@@ -906,7 +918,17 @@ final class OfficeWindow {
             w.isReleasedWhenClosed = false
             w.backgroundColor = .black
             w.appearance = NSAppearance(named: .darkAqua)
-            w.contentView = NSHostingView(rootView: OfficeView().environmentObject(office).environmentObject(team))
+            w.contentView = NSHostingView(rootView: OfficeView().environmentObject(office).environmentObject(team).environmentObject(team.games))
+            // Closing the window gives up my side of a game, as closing the game does.
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak office] _ in
+                MainActor.assumeIsolated { office?.screen = nil }
+            }
+            // Tennis: a right click is a lob.
+            NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak office] event in
+                guard let office, event.window === w, case .game(.tennis, _) = office.screen, let tennis = office.games?.tennis, tennis.isPlayer else { return event }
+                tennis.swing(lob: true)
+                return nil
+            }
             // Arrow keys or WASD walk me around.
             NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak office] event in
                 guard let office, event.window === w else { return event }
@@ -931,8 +953,12 @@ final class OfficeWindow {
             window = w
             fit()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        } else {
+            window?.orderFrontRegardless()
+        }
     }
 
     private static func direction(_ keyCode: UInt16) -> OfficeStore.Direction? {
@@ -1037,6 +1063,7 @@ struct OfficeView: View {
         if let note = office.note { return note }
         switch office.screen {
         case .board: return "Drag to draw · a small copy hangs on the wall · Esc closes"
+        case .game(let game, _): return game == .coin ? "Space flips the coin · Esc closes" : office.isPlayingGame ? "Esc leaves the game" : "Esc closes"
         case .arcade: return "Space or click to jump, hold to go higher · Esc closes"
         case nil: break
         }

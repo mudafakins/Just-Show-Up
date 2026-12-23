@@ -320,16 +320,6 @@ private struct Header: View {
 
                 Spacer()
 
-                Button { team.showGames() } label: {
-                    Image(systemName: "gamecontroller")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle())
-                .help("Games: coin flip, ping pong and tennis")
-
                 Button { team.isShowingSoundboard.toggle() } label: {
                     Image(systemName: "music.quarternote.3")
                         .font(.system(size: 13))

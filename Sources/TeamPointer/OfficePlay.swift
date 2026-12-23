@@ -40,7 +40,7 @@ enum OfficePrompt: Equatable {
 }
 
 /// What's open over the office.
-enum OfficeScreen: Equatable { case board(Int), arcade }
+enum OfficeScreen: Equatable { case board(Int), arcade, game(OfficeGame, Int) }
 
 /// The island's dog. It walks to its goal on every screen by itself.
 struct OfficePet {
@@ -342,6 +342,7 @@ extension OfficeStore {
         switch screen {
         case .board(let room) where room != w.person.room: screen = nil
         case .arcade where w.person.room != 3: screen = nil
+        case .game(_, let room) where room != w.person.room: screen = nil
         default: break
         }
         if let act = play.petPlan {
@@ -368,6 +369,7 @@ extension OfficeStore {
         for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
+        for room in 1 ... 3 { if let game = OfficeGame.at(p.x - Double(OfficePlan.left(room)), p.y) { return .game(game, room) } }
         guard p.y < 86 else { return nil }
         for room in 1 ... 3 {
             let x = p.x - Double(OfficePlan.left(room))
@@ -392,6 +394,7 @@ extension OfficeStore {
         case .board: "Click to open the whiteboard"
         case .music(let z): tune(in: z).tune == 0 ? "Click to put some music on" : "Playing “\(OfficeTune.all[tune(in: z).tune - 1].name)” · click to change it"
         case .relax(let act): act.hint
+        case .game(let game, _): gameHint(game)
         case .arcade: "Click to play Rooftop Run" + (arcadeBest.map { " · team best: \($0.score)" + ($0.name.map { " by \($0)" } ?? "") } ?? "")
         default: nil
         }

@@ -270,11 +270,12 @@ struct OfficeScreenView: View {
     var body: some View {
         if let screen = office.screen {
             ZStack {
-                Color.black.opacity(0.8).contentShape(Rectangle()).onTapGesture { office.screen = nil }
+                Color.black.opacity(0.8).contentShape(Rectangle()).onTapGesture { if !office.isPlayingGame { office.screen = nil } }
                 Group {
                     switch screen {
                     case .board(let room): OfficeBoardView(room: room)
                     case .arcade: OfficeArcadeView()
+                    case .game(let game, _): OfficeGameView(game: game)
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(white: 0.06)).onTapGesture {})
