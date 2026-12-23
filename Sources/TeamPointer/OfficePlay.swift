@@ -24,7 +24,7 @@ struct OfficeRecord: Codable, Equatable {
         guard n > 0, n < 1_000_000_000, v.allSatisfy({ $0.isFinite && $0 >= 0 && $0 < 10_000_000_000 }) else { return false }
         switch key {
         case "light1", "light2", "light3": return v.count == 3
-        case "hoop": return v.count == 2 && v[0] < 100_000
+        case "hoop1", "hoop2", "hoop3": return v.count == 2 && v[0] < 100_000
         case "music0", "music1", "music2", "music3": return v.count == 2 && v[0] <= Double(OfficeTune.all.count) && v[0] == v[0].rounded()
         case "castle": return v.count == 2 && v[0] <= Double(OfficeActivity.castleTop) && v[0] == v[0].rounded()
         case "arcade": return v == [Double(n)] && n < 1_000_000 && who != nil
@@ -70,14 +70,15 @@ struct OfficePet {
 }
 
 extension OfficeBall {
-    static let hoop = CGPoint(x: 128, y: 296)
-    static let rimHeight = 36.0
-    static func shotTime(_ from: CGPoint) -> Double { 0.45 + hypot(from.x - hoop.x, from.y - hoop.y) / 330 }
+    /// The floor under a room's hoop, which hangs on the wall over the music player.
+    static func hoop(_ room: Int) -> CGPoint { CGPoint(x: OfficePlan.left(room) + 90, y: 90) }
+    static let rimHeight = 45.0
+    static func shotTime(_ from: CGPoint, _ room: Int) -> Double { 0.45 + hypot(from.x - hoop(room).x, from.y - hoop(room).y) / 330 }
 
     /// Up to the rim, then through it or off it, and two bounces.
     func shotPlace(_ t: Double) -> (ground: CGPoint, height: Double, moving: Bool) {
         guard let start, t >= start else { return (rest, 0, false) }
-        let up = Self.shotTime(from), age = t - start, h = Self.hoop
+        let up = Self.shotTime(from, zone), age = t - start, h = Self.hoop(zone)
         if age < up {
             let q = age / up, arc = 16 + hypot(h.x - from.x, h.y - from.y) * 0.14
             return (CGPoint(x: from.x + (h.x - from.x) * q, y: from.y + (h.y - from.y) * q),
@@ -203,28 +204,28 @@ extension OfficeStore {
 
     /// Days since 2001, the same for everyone.
     private var today: Double { (clock.timeIntervalSinceReferenceDate / 86_400).rounded(.down) }
-    var hoopScore: Int { play.records["hoop"].flatMap { $0.v[1] == today ? Int($0.v[0]) : nil } ?? 0 }
+    func hoopScore(_ room: Int) -> Int { play.records["hoop\(room)"].flatMap { $0.v[1] == today ? Int($0.v[0]) : nil } ?? 0 }
 
-    static func chance(_ from: CGPoint) -> Double {
-        min(0.92, max(0.12, 1 - hypot(from.x - OfficeBall.hoop.x, from.y - OfficeBall.hoop.y) / 330))
+    static func chance(_ from: CGPoint, _ room: Int) -> Double {
+        min(0.92, max(0.2, 1 - hypot(from.x - OfficeBall.hoop(room).x, from.y - OfficeBall.hoop(room).y) / 260))
     }
 
-    func shoot(from: CGPoint) {
-        let far = hypot(from.x - OfficeBall.hoop.x, from.y - OfficeBall.hoop.y) > 170, points = far ? 3 : 2
-        let scores = play.random() < Self.chance(from), h = OfficeBall.hoop
+    func shoot(from: CGPoint, _ room: Int) {
+        let h = OfficeBall.hoop(room), far = hypot(from.x - h.x, from.y - h.y) > 100, points = far ? 3 : 2
+        let scores = play.random() < Self.chance(from, room)
         let aside = (play.random() - 0.5) * 2
-        let miss = CGPoint(x: h.x + (aside < 0 ? -28 : 28) + aside * 26, y: h.y + 12 + play.random() * 26)
-        let spot = scores ? CGPoint(x: h.x + aside * 5, y: h.y + 6) : miss
-        let rest = OfficePlan.nearestOpen(spot).flatMap { OfficePlan.room(at: $0) == 0 ? $0 : nil } ?? OfficePlan.ballHome(0)
-        moveBall(0, holder: nil, from: from, rest: rest, shot: scores ? 1 : 0)
+        let miss = CGPoint(x: h.x + aside * 9, y: h.y + 28 + play.random() * 60)
+        let spot = scores ? CGPoint(x: h.x + aside * 5, y: h.y + 4) : miss
+        let rest = OfficePlan.nearestOpen(spot).flatMap { OfficePlan.room(at: $0) == room ? $0 : nil } ?? OfficePlan.ballHome(room)
+        moveBall(room, holder: nil, from: from, rest: rest, shot: scores ? 1 : 0)
         OfficeSounds.toss()
-        let land = lastStep.timeIntervalSinceReferenceDate + OfficeBall.shotTime(from)
+        let land = lastStep.timeIntervalSinceReferenceDate + OfficeBall.shotTime(from, room)
         soundsDue.append((land, { [weak self] in
             guard let self else { return }
             if scores {
                 OfficeSounds.swish(); OfficeSounds.cheer()
-                self.change("hoop", [Double(self.hoopScore + points), self.today])
-                self.say("Basket! +\(points) for the team")
+                self.change("hoop\(room)", [Double(self.hoopScore(room) + points), self.today])
+                self.say("Basket! +\(points) for \(Rooms.name(room))")
             } else {
                 OfficeSounds.rim()
                 self.say("Off the rim!")
@@ -234,10 +235,10 @@ extension OfficeStore {
         soundsDue += [(floor, { OfficeSounds.bounce(0.8) }), (floor + 0.36, { OfficeSounds.bounce(0.4) })]
     }
 
-    /// How long ago the last basket went in, while people are still cheering.
-    func cheer(_ t: Double) -> Double? {
-        guard balls[0].shot == 1, let start = balls[0].start else { return nil }
-        let age = t - start - OfficeBall.shotTime(balls[0].from)
+    /// How long ago the last basket went in in a room, while people are still cheering.
+    func cheer(_ room: Int, _ t: Double) -> Double? {
+        guard room > 0, balls[room].shot == 1, let start = balls[room].start else { return nil }
+        let age = t - start - OfficeBall.shotTime(balls[room].from, room)
         return age > 0 && age < 2 ? age : nil
     }
 
@@ -364,14 +365,14 @@ extension OfficeStore {
     func playThing(at p: CGPoint) -> OfficeThing? {
         let pet = play.pet.position
         if abs(p.x - pet.x) < 10, p.y > pet.y - 17, p.y < pet.y + 3 { return .pet }
-        if abs(p.x - OfficeBall.hoop.x) < 17, p.y >= 232, p.y < 298 { return .hoop }
         for act in OfficeActivity.allCases where act.isHit(p) { return .relax(act) }
         if abs(p.x - Self.musicSpots[0].x) < 13, p.y >= 256, p.y < 291 { return .music(0) }
         if p.y >= 206, p.y < 246, p.x >= Double(OfficePlan.left(3) + 2), p.x < Double(OfficePlan.left(3) + 28) { return .arcade }
         guard p.y < 86 else { return nil }
         for room in 1 ... 3 {
             let x = p.x - Double(OfficePlan.left(room))
-            if x >= 78, x < 102, p.y >= 48 { return .music(room) }
+            if x >= 78, x < 102, p.y >= 50 { return .music(room) }
+            if x >= 77, x < 103, p.y >= 21 { return .hoop(room) }
             guard p.y < 78 else { continue }
             if x >= 0, x < 15, p.y >= 34 { return .lamp(room) }
             if x >= 164, x < 181, p.y >= 34 { return .fan(room) }
@@ -384,7 +385,7 @@ extension OfficeStore {
     func playHint(_ thing: OfficeThing) -> String? {
         switch thing {
         case .pet: "Click to meet the \(petName)"
-        case .hoop: (isHoldingBall ? "Click to shoot" : "Click to fetch the ball, then shoot") + " · team score today: \(hoopScore)"
+        case .hoop(let r): (isHoldingBall ? "Click to shoot" : "Click to fetch the ball, then shoot") + " · \(Rooms.name(r)) today: \(hoopScore(r))"
         case .lamp(let r): "Click to turn the lights \(isOn(.lamp, r) ? "off" : "on") for everyone here"
         case .party(let r): isOn(.party, r) ? "Click to stop the party lights" : "Click for party lights"
         case .fan(let r): "Click to turn the fan \(isOn(.fan, r) ? "off" : "on")"
@@ -512,14 +513,13 @@ enum OfficePlayArt {
         } }
     }
 
-    // Hoop: 34 × 66, standing at y 297.
-    static let hoop = made(34, 66) { m in
+    // Hoop: 28 × 29, on the wall under the room's sign. The score is written on it live.
+    static let hoop = made(28, 29) { m in
         let trim = 0xe8505b
-        m.rect(15, 26, 4, 36, 0x9a6238); m.rect(9, 61, 16, 4, 0x6e4228); m.rect(9, 61, 16, 1, 0x9a6238)
-        m.soft(3, 9, 28, 18, trim); m.rect(5, 11, 24, 14, 0xfff0d0); m.rect(12, 15, 10, 1, trim); m.rect(12, 15, 1, 8, trim); m.rect(21, 15, 1, 8, trim)
-        m.soft(8, 1, 18, 9, 0x22284a)
-        m.rect(10, 27, 14, 2, 0xff7a2f)
-        for y in 0 ..< 7 { for x in stride(from: y / 3 + (y % 2), to: 13 - y / 3, by: 2) { m.rect(11 + x, 29 + y, 1, 1, 0xffffff) } }
+        m.soft(1, 1, 26, 18, trim); m.rect(3, 3, 22, 14, 0xfff0d0); m.rect(3, 3, 22, 7, 0x22284a)
+        m.rect(10, 12, 8, 1, trim); m.rect(10, 12, 1, 5, trim); m.rect(17, 12, 1, 5, trim)
+        m.rect(8, 19, 12, 2, 0xff7a2f)
+        for y in 0 ..< 6 { for x in stride(from: y / 3 + (y % 2), to: 11 - y / 3, by: 2) { m.rect(9 + x, 21 + y, 1, 1, 0xffffff) } }
     }
     // Music player: 26 × 36, standing at y 74 in a room; its lights are drawn live.
     static let boombox = made(26, 36) { m in // a radio on a barrel
@@ -552,7 +552,7 @@ enum OfficePlayArt {
 
     static func score(_ m: Pixmap, _ x: Int, _ top: Int, _ points: Int) {
         let s = "\(min(9999, points))"
-        m.text(s, x + 17 - (s.count * 4 - 1) / 2, top + 3, 0xffd84d)
+        m.text(s, x + 14 - (s.count * 4 - 1) / 2, top + 4, 0xffd84d)
     }
 
     // MARK: Pet
@@ -597,6 +597,16 @@ enum OfficePlayArt {
         if left { out = Pixmap(22, 18); out.blit(right, 0, 0, flipped: true) }
         petCache[key] = out
         return out
+    }
+
+    /// Where its head starts in that picture.
+    static func petHead(_ pose: PetPose) -> (x: Int, y: Int) {
+        switch pose {
+        case .walk: (10, 3)
+        case .eat(let f): (10, 7 + f)
+        case .sit: (6, 2)
+        case .sleep: (11, 8)
+        }
     }
 
     static func bowl(_ m: Pixmap, _ x: Int, _ y: Int) {

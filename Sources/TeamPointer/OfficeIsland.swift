@@ -140,27 +140,13 @@ enum IslandScenery {
         m.rect(x + 80, 5, 1, 5, 0xe9d9b0); m.rect(x + 99, 5, 1, 5, 0xe9d9b0)
         m.soft(x + 74, 9, 32, 12, ink); m.soft(x + 75, 10, 30, 10, woodLight); m.rect(x + 76, 18, 28, 1, wood)
         m.text("ROOM \(room)", x + 79, 12, 0x4a2a1c)
-        switch room {
-        case 1: // starfish
-            let star = ["........#........", ".......###.......", ".......###.......", "......#####......", "################.", ".##############..", "...##########....", "....########.....", "....########.....", "...####..####....", "...###....###....", "..##........##..."]
-            for (shade, c) in [(1, 0xb8503f), (0, 0xffcf5c)] {
-                for (r, row) in star.enumerated() { for (k, cell) in row.enumerated() where cell == "#" { m.rect(x + 82 + k, 26 + r + shade, 1, 1, c) } }
-            }
-            m.rect(x + 89, 31, 1, 3, 0xe09a3a); m.rect(x + 87, 33, 5, 1, 0xe09a3a)
-        case 2: // life ring
-            m.ellipse(x + 90, 34, 10, 10, ink); m.ellipse(x + 90, 34, 9, 9, 0xffffff)
-            m.rect(x + 88, 25, 4, 5, 0xe05a4f); m.rect(x + 88, 39, 4, 5, 0xe05a4f); m.rect(x + 81, 32, 5, 4, 0xe05a4f); m.rect(x + 94, 32, 5, 4, 0xe05a4f)
-            m.ellipse(x + 90, 34, 4, 4, ink); m.ellipse(x + 90, 34, 3, 3, t.wall)
-        default: // island map
-            m.rect(x + 79, 25, 22, 17, ink); m.rect(x + 80, 26, 20, 15, 0xf6e6bd); m.ellipse(x + 88, 34, 5, 3, 0x7cc98a)
-            m.rect(x + 93, 29, 1, 1, 0xe05a4f); m.rect(x + 95, 31, 1, 1, 0xe05a4f); m.rect(x + 95, 29, 1, 1, 0xe05a4f); m.rect(x + 93, 31, 1, 1, 0xe05a4f); m.rect(x + 94, 30, 1, 1, 0xe05a4f)
-        }
         // Old television on a wall shelf (its picture is drawn live)
         m.rect(x + 134, 4, 1, 6, ink); m.rect(x + 148, 4, 1, 6, ink); m.rect(x + 130, 3, 5, 1, ink); m.rect(x + 148, 3, 5, 1, ink)
         m.soft(x + 112, 9, 58, 36, ink); m.soft(x + 113, 10, 56, 34, woodDark); m.rect(x + 114, 10, 54, 2, wood)
         m.soft(x + 115, 13, 42, 28, ink)
         m.ellipse(x + 163, 18, 3, 3, 0xe9d9b0); m.ellipse(x + 163, 26, 3, 3, 0xe9d9b0); for k in 0 ..< 3 { m.rect(x + 160, 33 + k * 3, 6, 1, 0x3a2018) }
         m.rect(x + 108, 45, 66, 3, woodLight); m.rect(x + 108, 48, 66, 1, ink, 0.5)
+        if OfficeChristmas.isOn { OfficeChristmas.stockings(m, x) }
     }
 
     /// Sloped tiles with a round attic window: drawn after the clouds, so they pass behind.
@@ -172,12 +158,14 @@ enum IslandScenery {
             for x in stride(from: inset + 4 + row % 2 * 6, to: width - inset - 2, by: 12) { m.rect(x, y, 1, 1, dark) }
         }
         m.rect(104, 12, width - 208, 4, dark); m.rect(104, 11, width - 208, 2, light)
+        if OfficeChristmas.isOn { OfficeChristmas.roofSnow(m) }
         m.rect(16, 45, width - 32, 4, 0xfff4e0); m.rect(16, 48, width - 32, 1, ink)
         // Attic
         for y in 0 ..< 12 { m.rect(312 - 8 - y * 2, 3 + y, 16 + y * 4, 1, y % 4 == 3 ? dark : tile) }
         m.rect(288, 15, 48, 28, ink); m.rect(289, 15, 46, 27, 0xfff4e0); m.rect(286, 14, 52, 2, dark)
         m.ellipse(312, 28, 10, 10, ink); m.ellipse(312, 28, 9, 9, woodLight)
         m.ellipse(312, 28, 7, 7, Pixmap.mix(0x9fdcf0, 0xffd873, sky.night)); m.rect(311, 21, 2, 15, woodLight); m.rect(305, 27, 15, 2, woodLight)
+        if OfficeChristmas.isOn { OfficeChristmas.attic(m) }
         // A weather vane shaped like a fish
         m.rect(160, 2, 1, 10, ink); m.soft(154, 1, 10, 5, 0xe9d9b0); m.rect(164, 0, 3, 2, 0xe9d9b0); m.rect(164, 4, 3, 2, 0xe9d9b0); m.rect(156, 2, 1, 1, ink)
         return m.outlined(ink)
@@ -189,7 +177,7 @@ enum IslandScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop, music(Int), arcade, relax(OfficeActivity) }
+        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), music(Int), arcade, relax(OfficeActivity) }
     }
 
     static let props: [Prop] = {
@@ -203,13 +191,16 @@ enum IslandScenery {
             for wx in [x, x + 106] { all.append(Prop(picture: porch(room), x: wx, top: 243, y: 262)) }
             all.append(Prop(picture: room == 1 ? fishTank : room == 2 ? guitar : OfficePlayArt.arcade, x: x + 3, top: 206, y: 243, use: room == 3 ? .arcade : nil))
             all.append(Prop(picture: OfficePlayArt.boombox, x: x + 77, top: 49, y: 85, use: .music(room)))
-            all.append(Prop(picture: jug, x: x + 25, top: 206, y: 243, use: .drink(room)))
+            all.append(Prop(picture: OfficePlayArt.hoop, x: x + 76, top: 21, y: 57, use: .hoop(room)))
+            all.append(Prop(picture: coffeeMachine, x: x + 24, top: 206, y: 243, use: .coffee(room)))
+            all.append(Prop(picture: jug, x: x + 37, top: 206, y: 243, use: .drink(room)))
             all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 35, y: 77, use: .lamp(room)))
             all.append(Prop(picture: OfficePlayArt.fan, x: x + 163, top: 35, y: 77, use: .fan(room)))
             if room == 3 {
                 all.append(Prop(picture: hammock, x: x + 128, top: 206, y: 244, use: .bed))
+                if OfficeChristmas.isOn { all.append(Prop(picture: OfficeChristmas.tree, x: x + 104, top: 205, y: 243, use: .tree(3))) }
             } else {
-                all.append(Prop(picture: shells, x: x + 130, top: 206, y: 243)); all.append(Prop(picture: pot, x: x + 153, top: 206, y: 244))
+                all.append(Prop(picture: shells, x: x + 130, top: 206, y: 243)); all.append(OfficeChristmas.isOn ? Prop(picture: OfficeChristmas.tree, x: x + 154, top: 205, y: 244, use: .tree(room)) : Prop(picture: pot, x: x + 153, top: 206, y: 244))
             }
         }
         for (i, s) in OfficePlan.sofas.enumerated() {
@@ -221,7 +212,7 @@ enum IslandScenery {
         all.append(Prop(picture: Pixmap(1, 1), x: 500, top: 340, y: 343, use: .relax(.castle)))
         all.append(Prop(picture: OfficePlayArt.boombox, x: 421, top: 255, y: 291, use: .music(0)))
         all.append(Prop(picture: boards, x: 484, top: 256, y: 293))
-        all.append(Prop(picture: OfficePlayArt.hoop, x: 111, top: 232, y: 297, use: .hoop))
+        if OfficeChristmas.isOn { all.append(Prop(picture: OfficeChristmas.sandman, x: 114, top: 262, y: 297)) }
         all.append(Prop(picture: drinks, x: 0, top: 252, y: 297, use: .drink(0)))
         all.append(Prop(picture: coolBox, x: 512, top: 262, y: 297))
         all.append(Prop(picture: palm(false), x: -34, top: 74, y: 300))
@@ -268,6 +259,7 @@ enum IslandScenery {
         m.rect(0, 0, 74, 19, ink); m.rect(0, 1, 74, 4, 0xfff4e0); m.rect(0, 6, 74, 12, Pixmap.mix(c, 0x5a2a20, 0.14))
         for x in stride(from: 0, to: 74, by: 9) { m.rect(x, 6, 1, 12, 0x5a2a20, 0.35) }
         m.rect(0, 6, 74, 2, 0x5a2a20, 0.25); m.rect(0, 16, 74, 2, 0x5a2a20, 0.3)
+        if OfficeChristmas.isOn { OfficeChristmas.wreath(m, 37, 11, 5, 14) }
         return m
     }
 
@@ -309,11 +301,19 @@ enum IslandScenery {
         m.rect(6, 15, 4, 3, 0xff8a3d); m.rect(5, 15, 1, 3, 0xffb46b); m.rect(14, 18, 4, 2, 0xffd84d); m.rect(17, 13, 1, 9, 0x3f9a58); m.rect(8, 19, 1, 3, 0x3f9a58)
     }
 
-    /// A big glass water jug with lemon slices, on a stool.
-    private static let jug = made(24, 39) { m in
-        m.soft(5, 6, 14, 18, 0xd8f3ff); m.rect(6, 11, 12, 12, 0x7fd0f0); m.rect(7, 8, 1, 12, 0xffffff); m.rect(6, 4, 12, 3, 0xc98f56)
-        m.soft(9, 13, 4, 4, 0xffe066); m.soft(13, 17, 4, 4, 0xffe066); m.rect(11, 23, 2, 3, 0xc4d2dc)
-        m.rect(3, 26, 18, 3, 0xc98f56); m.rect(5, 29, 3, 8, 0x8a5a34); m.rect(16, 29, 3, 8, 0x8a5a34)
+    /// A glass water jug with lemon slices, on a stool: 14 × 39, like the coffee machine beside it.
+    private static let jug = made(14, 39) { m in
+        m.soft(2, 6, 10, 18, 0xd8f3ff); m.rect(3, 11, 8, 12, 0x7fd0f0); m.rect(4, 8, 1, 12, 0xffffff); m.rect(3, 4, 8, 3, 0xc98f56)
+        m.soft(6, 12, 4, 4, 0xffe066); m.soft(3, 17, 4, 4, 0xffe066); m.rect(6, 23, 2, 3, 0xc4d2dc)
+        m.rect(1, 26, 12, 3, 0xc98f56); m.rect(2, 29, 3, 8, 0x8a5a34); m.rect(9, 29, 3, 8, 0x8a5a34)
+    }
+
+    /// Beans on top, a cup under the spout, on a cupboard.
+    private static let coffeeMachine = made(14, 39) { m in
+        m.rect(3, 2, 8, 5, 0xd8f3ff); m.rect(3, 4, 8, 3, 0x6e4228); m.rect(4, 4, 1, 1, 0x9a6238); m.rect(8, 5, 1, 1, 0x9a6238)
+        m.soft(1, 7, 12, 17, 0xd9484f); m.rect(2, 7, 10, 1, 0xff8a86); m.rect(3, 9, 5, 2, 0x22284a); m.rect(10, 9, 1, 2, 0x7dffb0)
+        m.rect(3, 13, 8, 9, 0x3a2430); m.rect(6, 13, 2, 3, 0xc4d2dc); m.rect(5, 18, 4, 4, 0xfff4e0); m.rect(1, 22, 12, 2, 0x8c99b8)
+        m.rect(1, 25, 12, 12, 0x8a5a34); m.rect(1, 25, 12, 2, 0xc98f56); m.rect(3, 29, 8, 6, 0x6e4228); m.rect(7, 31, 1, 2, 0xe9d9b0)
     }
 
     /// A small guitar leaning on its stand.

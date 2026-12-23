@@ -58,6 +58,7 @@ extension OfficePlan {
     static let free: [Bool] = {
         let things = [Block(x: 117, y: 290, w: 22, h: 7), Block(x: 423, y: 285, w: 22, h: 6), Block(x: 270, y: 316, w: 20, h: 8), Block(x: 487, y: 332, w: 28, h: 9)]
             + (1 ... 3).map { Block(x: left($0) + 80, y: 79, w: 20, h: 5) }
+            + (OfficeChristmas.isOn ? [Block(x: left(3) + 106, y: 236, w: 20, h: 7)] : [])
         return open.indices.map { i in
             let x = i % cols * cell + 2, y = i / cols * cell + 2
             return open[i] && !things.contains { x > $0.x - 5 && x < $0.x + $0.w + 5 && y > $0.y - 1 && y < $0.y + $0.h + 2 }

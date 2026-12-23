@@ -8,6 +8,8 @@ import Foundation
 enum OfficeThing: Hashable {
     /// The water in a room, or the beach's coconuts.
     case drink(Int)
+    /// A room's coffee machine.
+    case coffee(Int)
     case ball(Int)
     /// Someone to throw the ball to.
     case person(UUID)
@@ -17,7 +19,9 @@ enum OfficeThing: Hashable {
     case bed
     // See OfficePlay.swift
     case lamp(Int), party(Int), fan(Int)
-    case hoop, pet
+    /// A room's basketball hoop.
+    case hoop(Int)
+    case pet
     /// A room's whiteboard, a room's music player (0 is the beach's), and room 3's arcade machine.
     case board(Int), music(Int), arcade
     /// See OfficeRelax.swift
@@ -83,7 +87,7 @@ struct OfficeBall {
 }
 
 extension OfficePlan {
-    static func ballHome(_ zone: Int) -> CGPoint { zone == 0 ? CGPoint(x: 100, y: 344) : CGPoint(x: left(zone) + 118, y: 234) }
+    static func ballHome(_ zone: Int) -> CGPoint { zone == 0 ? CGPoint(x: 100, y: 344) : CGPoint(x: left(zone) + (zone == 3 ? 78 : 118), y: 234) }
     static let bed = CGPoint(x: left(3) + 154, y: 232)
 
     /// Where to stand for a drink, best first.
@@ -96,7 +100,11 @@ extension OfficePlan {
     static func isDrinks(_ p: CGPoint) -> Int? {
         if p.y >= 250 { return p.x < 50 && p.y < 298 ? 0 : nil }
         guard p.y >= 206, p.y < 246 else { return nil }
-        return (1 ... 3).first { p.x >= CGFloat(left($0) + 28) && p.x < CGFloat(left($0) + 47) }
+        return (1 ... 3).first { p.x >= CGFloat(left($0) + 37) && p.x < CGFloat(left($0) + 50) }
+    }
+    static func isCoffee(_ p: CGPoint) -> Int? {
+        guard p.y >= 206, p.y < 246 else { return nil }
+        return (1 ... 3).first { p.x >= CGFloat(left($0) + 25) && p.x < CGFloat(left($0) + 37) }
     }
 
     static func isBed(_ p: CGPoint) -> Bool { p.x >= bed.x - 25 && p.x < bed.x + 26 && p.y >= 208 && p.y < 246 }
@@ -113,6 +121,7 @@ enum OfficeSounds {
     private static let rate = 44_100.0
 
     static func pour() { make("office-pour", 0.16, 1.2) { t, hiss, low in low * 1.6 * min(1, t * 8) * min(1, (1.2 - t) * 6) * (0.7 + 0.3 * sin(t * 60)) + sin(2 * .pi * (380 + 420 * t) * t) * 0.05 } }
+    static func brew() { make("office-brew", 0.15, 1.6) { t, hiss, low in (low * 1.5 * (0.6 + 0.4 * sin(t * 130)) + hiss * 0.12) * min(1, t * 5) * min(1, (1.6 - t) * 4) } }
     static func sip() { make("office-sip", 0.14, 0.28) { t, hiss, low in hiss * 0.35 * sin(.pi * t / 0.28) * (0.6 + 0.4 * sin(t * 240)) } }
     static func bounce(_ strength: Double) { make("office-bounce\(Int(strength * 10))", Float(0.3 * strength), 0.16) { t, _, low in sin(2 * .pi * (150 - 300 * t) * t) * exp(-t * 26) + low * exp(-t * 90) } }
     static func toss() { make("office-toss", 0.14, 0.3) { t, _, low in low * 2.2 * sin(.pi * t / 0.3) } }
@@ -145,7 +154,15 @@ enum OfficeFunArt {
     }
 
     /// A cup with its top left at (x, y): 6 by 8 with its outline.
-    static func cup(_ m: Pixmap, _ x: Int, _ y: Int, _ kind: String) {
+    static func cup(_ m: Pixmap, _ x: Int, _ y: Int, _ kind: String, _ t: Double) {
+        if kind == OfficeStore.coffee { // a red mug, steaming
+            m.rect(x, y + 1, 6, 6, ink); m.rect(x + 6, y + 2, 2, 4, ink); m.rect(x + 1, y + 2, 4, 4, 0xe8505b); m.rect(x + 1, y + 2, 4, 1, 0x5a3320); m.rect(x + 6, y + 3, 1, 2, 0xe8505b)
+            for i in 0 ..< 2 {
+                let q = (t * 0.7 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+                m.rect(x + 1 + i * 2 + Int((sin(q * 6 + Double(i))).rounded()), y - Int(q * 6), 1, 2, 0xffffff, 0.8 * (1 - q))
+            }
+            return
+        }
         if kind == "coffee" { // a coconut; "coffee" is what older versions pour here
             m.soft(x - 1, y, 8, 8, ink); m.soft(x, y + 1, 6, 6, 0x8a5a34); m.rect(x + 1, y + 1, 4, 2, 0xfff4e0); m.rect(x + 4, y - 3, 1, 4, 0xe8505b)
         } else {

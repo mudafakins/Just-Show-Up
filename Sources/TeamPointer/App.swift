@@ -545,7 +545,7 @@ extension AppDelegate {
             both(9)
             joins = []
             let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2))
-            fun("the balls lie on open floor", (0 ... 3).allSatisfy { OfficePlan.isOpen(OfficePlan.ballHome($0)) && OfficePlan.room(at: OfficePlan.ballHome($0)) == $0 })
+            fun("the balls lie on open floor", (0 ... 3).allSatisfy { OfficePlan.isOpen(OfficePlan.ballHome($0)) && OfficePlan.room(at: OfficePlan.ballHome($0)) == $0 && OfficePlan.isFree(OfficePlan.ballHome($0)) })
             fun("drinks can be reached", (0 ... 3).allSatisfy { z in OfficePlan.drinkSpots(z).allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == z } })
             office.click(CGPoint(x: l2 + 37, y: 225)); both(1)
             fun("the water in a room I'm not in does nothing", joins.isEmpty && people[0].room == 1 && office.myDrink == nil)
@@ -553,6 +553,8 @@ extension AppDelegate {
             fun("I walk over and get water; my teammate sees the cup", office.myDrink == "water" && mate.walkers[id(1)]?.person.drink == "water" && OfficePlan.atDrinks(office.walkers[id(1)]!.position, 1))
             both(OfficeStore.drinkSeconds)
             fun("the cup is finished in the end", office.myDrink == nil)
+            office.click(CGPoint(x: l1 + 31, y: 225)); both(5)
+            fun("a coffee from the machine, seen by my teammate", office.myDrink == "mug" && mate.walkers[id(1)]?.person.drink == "mug")
 
             office.click(CGPoint(x: l1 + 118, y: 229)); both(8)
             fun("I pick up the ball on both screens", office.isHoldingBall && mate.balls[1].holder == id(1) && mine == 1)
@@ -635,27 +637,30 @@ extension AppDelegate {
             fun("nonsense about the rest ignored", office.play.records.values.allSatisfy { $0.n < 90 })
 
             joins = []
-            people[0].room = 0; people[1].room = 0; both(12)
+            people[0].room = 1; people[1].room = 1; both(12)
+            click(office, l2 + 90, 32); both(1)
+            fun("a hoop in a room I'm not in does nothing", joins.isEmpty && !office.isHoldingBall)
+            let hoopX = l1 + 90
             var dice = [0.0, 0.5]
             office.play.random = { dice.isEmpty ? 0.5 : dice.removeFirst() }
-            click(office, 128, 250); both(8)
-            fun("clicking the hoop fetches the ball", office.isHoldingBall && mate.balls[0].holder == id(1))
-            let before0 = office.hoopScore
-            click(office, 128, 250); both(1.2)
+            click(office, hoopX, 32); both(8)
+            fun("clicking the hoop fetches the ball", office.isHoldingBall && mate.balls[1].holder == id(1))
+            let before0 = office.hoopScore(1)
+            click(office, hoopX, 32); both(1.2)
             do {
                 office.hourOverride = 12
                 if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("hoop.png")) }
             }
             both(2)
-            fun("a basket counts for the team", office.hoopScore > before0 && mate.hoopScore == office.hoopScore && OfficePlan.isOpen(office.balls[0].rest) && office.balls[0].rest == mate.balls[0].rest)
-            let scored = office.hoopScore
-            click(office, 128, 250); both(8)
+            fun("a basket counts for the team", office.hoopScore(1) > before0 && mate.hoopScore(1) == office.hoopScore(1) && office.hoopScore(2) == 0 && OfficePlan.isOpen(office.balls[1].rest) && office.balls[1].rest == mate.balls[1].rest)
+            let scored = office.hoopScore(1)
+            click(office, hoopX, 32); both(8)
             dice = [0.99, 0.1, 0.5]
-            click(office, 128, 250); both(3)
-            fun("a miss doesn't", office.hoopScore == scored && office.balls[0].holder == nil && OfficePlan.room(at: office.balls[0].rest) == 0)
-            fun("closer is easier", OfficeStore.chance(CGPoint(x: 150, y: 310)) > 0.85 && OfficeStore.chance(CGPoint(x: 500, y: 320)) < 0.2)
+            click(office, hoopX, 32); both(3)
+            fun("a miss doesn't", office.hoopScore(1) == scored && office.balls[1].holder == nil && OfficePlan.room(at: office.balls[1].rest) == 1)
+            fun("closer is easier", OfficeStore.chance(CGPoint(x: hoopX, y: 110), 1) > 0.85 && OfficeStore.chance(CGPoint(x: l1 + 120, y: 236), 1) < 0.5)
 
-            both(3)
+            people[0].room = 0; people[1].room = 0; both(12); joins = []
             // The pet
             for s in [office, mate] { s.play.petStays = CGPoint(x: 236, y: 306) }
             both(9)
@@ -874,7 +879,7 @@ extension AppDelegate {
 
             // One picture with everything going on.
             people[0].room = 1; people[1].room = 1; both(9)
-            people[2].room = 1; people[2].drink = "water"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
+            people[2].room = 1; people[2].drink = "mug"; people[3].react = "party"; people[4].react = "heart"; people[5].react = "laugh"
             people[6].lie = true; people[6].target = OfficePlan.spots(0)[1].point; people[7].room = 0; people[7].drink = "coffee"; people[7].target = CGPoint(x: 240, y: 334)
             people[8].room = 3; people[8].lie = true; people[8].target = OfficePlan.bed
             office.click(CGPoint(x: 85, y: 215)); mate.click(CGPoint(x: 112, y: 215)); both(9)
@@ -928,6 +933,7 @@ extension AppDelegate {
                 for prop in IslandScenery.props { m.blit(prop.picture, prop.x, prop.top) }
                 m.originX = 0; m.originY = 0
                 IslandScenery.gulls(m, sky, t)
+                if OfficeChristmas.isOn { OfficeChristmas.lights(m, t); OfficeChristmas.snow(m, t) }
                 try? Data(bytes: m.px, count: m.width * m.height * 4).write(to: folder.appendingPathComponent("island-\(hour).rgba"))
             }
             if !demo { exit(0) }
