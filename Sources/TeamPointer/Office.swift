@@ -928,7 +928,7 @@ final class OfficeStore: ObservableObject {
                 m.blit(smallBoards[room]!.picture, x, y)
                 return
             }
-            m.rect(x, y, wide, tall, 0x2b3350)
+            m.rect(x, y, wide, tall, 0x3d3a3b)
             for i in 0 ..< wide {
                 let h = tall * 13 / 33 + Int(4 * sin(t * 0.6 + Double(i) * 0.16 + Double(room)))
                 m.rect(x + i, y + tall - h, 1, h, accent, 0.28)

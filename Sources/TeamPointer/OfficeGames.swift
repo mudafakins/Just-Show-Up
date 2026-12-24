@@ -133,22 +133,22 @@ enum OfficeGameArt {
     /// 14 × 28: a stand with a cushion; the coin is drawn live.
     static let stand: Pixmap = {
         let m = Pixmap(14, 28)
-        m.rect(5, 14, 4, 11, 0x8a5a34); m.rect(5, 14, 1, 11, 0xc98f56); m.rect(2, 24, 10, 3, 0x6e4228)
-        m.soft(1, 10, 12, 5, 0xc23a52); m.rect(2, 10, 10, 1, 0xf07a8c)
-        return m.outlined(ink)
+        m.rect(5, 14, 4, 11, 0xab8659); m.rect(5, 14, 1, 11, 0xd6b588); m.rect(2, 24, 10, 3, 0x8a6d4c)
+        m.soft(1, 10, 12, 5, 0x6c8562); m.rect(2, 10, 10, 1, 0x9db592)
+        return m.outlined(0x5c4a3c)
     }()
 
     /// 46 × 44: a big one that stands on the floor; the discs are drawn live.
     static let fourTable: Pixmap = {
-        let m = Pixmap(46, 44), c = 0x2f55d4
-        for x in [3, 38] { m.rect(x, 30, 5, 12, 0xffc53d); m.rect(x - 2, 40, 9, 3, 0xffc53d) }
-        m.soft(1, 1, 44, 36, c); m.rect(3, 1, 40, 1, 0x7fa6ff); m.rect(1, 34, 44, 3, 0x20409f)
-        return m.outlined(ink)
+        let m = Pixmap(46, 44), c = 0xd6b588
+        for x in [3, 38] { m.rect(x, 30, 5, 12, 0xab8659); m.rect(x - 2, 40, 9, 3, 0xab8659) }
+        m.soft(1, 1, 44, 36, c); m.rect(3, 1, 40, 1, 0xebd4ae); m.rect(1, 34, 44, 3, 0xab8659)
+        return m.outlined(0x5c4a3c)
     }()
     static func fourLive(_ m: Pixmap, _ x: Int, _ top: Int, _ g: FourGame, waiting one: Bool, _ t: Double) {
         for c in 0 ..< FourGame.columns { for r in 0 ..< FourGame.rows {
             let won = g.line.contains { $0.c == c && $0.r == r } && Int(t * 3) % 2 == 0
-            m.rect(x + 3 + c * 6, top + 3 + (FourGame.rows - 1 - r) * 5, 4, 4, r < g.stacks[c].count ? (won ? 0xffffff : g.stacks[c][r] == 0 ? discs[0] : discs[1]) : 0x16245c)
+            m.rect(x + 3 + c * 6, top + 3 + (FourGame.rows - 1 - r) * 5, 4, 4, r < g.stacks[c].count ? (won ? 0xffffff : g.stacks[c][r] == 0 ? discs[0] : discs[1]) : 0x5c4a3c)
         } }
         if one { waiting(m, x + 23, top - 13, 0xff6b66, t) }
     }
@@ -156,16 +156,16 @@ enum OfficeGameArt {
     /// 48 × 48: a dartboard on the wall, in a round surround.
     static let darts: Pixmap = {
         let m = Pixmap(48, 48)
-        m.ellipse(24, 24, 23, 23, 0xffc53d); m.ellipse(24, 24, 20, 20, 0x1c1a3a); m.ellipse(24, 24, 17, 17, 0xf2e6c8)
+        m.ellipse(24, 24, 23, 23, 0xebd4ae); m.ellipse(24, 24, 20, 20, 0x4a433d); m.ellipse(24, 24, 17, 17, 0xf2e6c8)
         for y in 6 ..< 43 { for x in 6 ..< 43 {
             let dx = Double(x - 24) + 0.5, dy = Double(y - 24) + 0.5, d = hypot(dx, dy)
             guard d <= 17 else { continue }
             let odd = Int((atan2(dy, dx) + .pi) / (.pi / 10) + 0.5) % 2 == 0, ring = d > 15 || (d > 8.5 && d < 10.5)
-            if ring { m.rect(x, y, 1, 1, odd ? 0xe0404a : 0x3f9c60) } else if odd { m.rect(x, y, 1, 1, 0x3a3440) }
+            if ring { m.rect(x, y, 1, 1, odd ? 0xb5524a : 0x6c8562) } else if odd { m.rect(x, y, 1, 1, 0x3a3440) }
         } }
-        m.ellipse(24, 24, 3, 3, 0x3f9c60); m.rect(23, 23, 2, 2, 0xe0404a)
+        m.ellipse(24, 24, 3, 3, 0x6c8562); m.rect(23, 23, 2, 2, 0xb5524a)
         m.rect(29, 16, 3, 1, 0xffb03a); m.rect(32, 14, 2, 2, 0xffffff)
-        return m.outlined(ink)
+        return m.outlined(0x5c4a3c)
     }()
 
     static func coin(_ m: Pixmap, _ x: Int, _ top: Int, _ games: GameStore?, _ now: Date) {

@@ -441,18 +441,18 @@ struct OfficeArcadeGame: View {
 // MARK: - Finer pictures for the pop-ups
 
 extension OfficeGameArt {
-    static let discs = [0xf2543d, 0xffc53d]
+    static let discs = [0xd9623f, 0xf4d68a]
 
     /// The four in a row table at four times the detail, with the disc that's falling and the one in my hand.
     static func fourClose(_ g: FourGame, hover: Int?, age: Double, _ t: Double) -> Pixmap {
-        let m = Pixmap(184, 182), blue = 0x2f55d4, top = 32
+        let m = Pixmap(184, 182), wood = 0xd6b588, top = 32
         func at(_ c: Int, _ r: Int) -> (x: Int, y: Int) { (8 + c * 24 + 12, top + 10 + (FourGame.rows - 1 - r) * 21 + 9) }
         func disc(_ x: Int, _ y: Int, _ side: Int, _ alpha: Double = 1) {
             m.ellipse(x, y, 9, 9, discs[side], alpha); m.ellipse(x, y, 6, 6, Pixmap.mix(discs[side], 0x401020, 0.2), alpha); m.ellipse(x, y, 5, 5, discs[side], alpha)
         }
-        for x in [12, 152] { m.rect(x, top + 118, 20, 50, 0x1c1a3a); m.rect(x + 2, top + 118, 16, 48, 0xffc53d); m.rect(x - 8, top + 160, 36, 14, 0x1c1a3a); m.rect(x - 6, top + 162, 32, 10, 0xffc53d) }
-        m.soft(0, top, 184, 148, 0x1c1a3a); m.soft(2, top + 2, 180, 144, blue); m.rect(6, top + 3, 172, 3, 0x7fa6ff); m.rect(3, top + 136, 178, 9, 0x20409f)
-        for c in 0 ..< FourGame.columns { for r in 0 ..< FourGame.rows { let p = at(c, r); m.ellipse(p.x, p.y, 10, 10, 0x20409f); m.ellipse(p.x, p.y, 9, 9, 0x111c4a) } }
+        for x in [12, 152] { m.rect(x, top + 118, 20, 50, 0x5c4a3c); m.rect(x + 2, top + 118, 16, 48, 0xab8659); m.rect(x - 8, top + 160, 36, 14, 0x5c4a3c); m.rect(x - 6, top + 162, 32, 10, 0xab8659) }
+        m.soft(0, top, 184, 148, 0x5c4a3c); m.soft(2, top + 2, 180, 144, wood); m.rect(6, top + 3, 172, 3, 0xebd4ae); m.rect(3, top + 136, 178, 9, 0xab8659)
+        for c in 0 ..< FourGame.columns { for r in 0 ..< FourGame.rows { let p = at(c, r); m.ellipse(p.x, p.y, 10, 10, 0xab8659); m.ellipse(p.x, p.y, 9, 9, 0x4a3a2e) } }
         for c in 0 ..< FourGame.columns { for r in g.stacks[c].indices {
             let p = at(c, r)
             if c == g.moves.last, r == g.stacks[c].count - 1 {
@@ -473,14 +473,14 @@ extension OfficeGameArt {
     /// The dartboard at four times the detail, with its numbers.
     static let dartsClose: Pixmap = {
         let m = Pixmap(192, 192), c = 95.5, R = 68.0
-        m.ellipse(96, 96, 95, 95, 0x2a1a24); m.ellipse(96, 96, 92, 92, 0xffc53d); m.ellipse(96, 96, 86, 86, 0x1c1a3a)
+        m.ellipse(96, 96, 95, 95, 0x2a1a24); m.ellipse(96, 96, 92, 92, 0xebd4ae); m.ellipse(96, 96, 86, 86, 0x4a433d)
         for y in 20 ..< 172 { for x in 20 ..< 172 {
             let dx = (Double(x) - c) / R, dy = (Double(y) - c) / R, r = hypot(dx, dy)
             guard r <= 1 else { continue }
             let turn = (atan2(dx, -dy) / (2 * .pi) + 1.025).truncatingRemainder(dividingBy: 1), odd = Int(turn * 20) % 2 == 0
             let colour: Int
-            if r <= DartsRound.bull { colour = 0xe0404a } else if r <= DartsRound.outerBull { colour = 0x3f9c60 }
-            else if DartsRound.triple.contains(r) || DartsRound.double.contains(r) { colour = odd ? 0xe0404a : 0x3f9c60 }
+            if r <= DartsRound.bull { colour = 0xb5524a } else if r <= DartsRound.outerBull { colour = 0x6c8562 }
+            else if DartsRound.triple.contains(r) || DartsRound.double.contains(r) { colour = odd ? 0xb5524a : 0x6c8562 }
             else { colour = odd ? 0x3a3440 : 0xf2e6c8 }
             m.rect(x, y, 1, 1, colour)
         } }

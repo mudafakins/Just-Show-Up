@@ -35,22 +35,25 @@ enum OfficeChristmas {
         wreath(m, 312, 28, 9, 24)
     }
 
-    static func wreath(_ m: Pixmap, _ x: Int, _ y: Int, _ r: Double, _ dots: Int) {
+    /// `quiet`: for the rooms, with linen and gold in place of red.
+    static func wreath(_ m: Pixmap, _ x: Int, _ y: Int, _ r: Double, _ dots: Int, quiet: Bool = false) {
+        let red = quiet ? 0xb5524a : red, redDark = quiet ? 0x8a3c38 : redDark, green = quiet ? 0x5f8a62 : green, greenDark = quiet ? 0x47694b : greenDark
         for i in 0 ..< dots {
             let a = Double(i) / Double(dots) * 2 * .pi, px = x + Int((cos(a) * r).rounded()), py = y + Int((sin(a) * r).rounded())
             m.rect(px - 1, py - 1, 3, 3, i % 2 == 0 ? green : greenDark)
         }
         for i in 0 ..< dots / 4 {
             let a = Double(i * 4 + 1) / Double(dots) * 2 * .pi
-            m.rect(x + Int((cos(a) * r).rounded()), y + Int((sin(a) * r).rounded()), 1, 1, i % 2 == 0 ? 0xff6b6b : gold)
+            m.rect(x + Int((cos(a) * r).rounded()), y + Int((sin(a) * r).rounded()), 1, 1, i % 2 == 0 ? (quiet ? 0xfff6e0 : 0xff6b6b) : gold)
         }
         let low = y + Int(r)
         m.rect(x - 3, low - 1, 3, 3, red); m.rect(x + 1, low - 1, 3, 3, red); m.rect(x, low, 1, 2, redDark)
     }
 
     /// Three stockings hanging side by side.
-    static func stockings(_ m: Pixmap, _ x: Int, _ y: Int) {
-        for (i, c) in [red, green, red].enumerated() {
+    static func stockings(_ m: Pixmap, _ x: Int, _ y: Int, quiet: Bool = false) {
+        let ink = quiet ? 0x5c4a3c : ink
+        for (i, c) in (quiet ? [0xb5524a, 0x5f8a62, 0xb5524a] : [red, green, red]).enumerated() {
             let at = x + i * 11
             m.rect(at - 1, y, 6, 9, ink); m.rect(at + 5, y + 4, 3, 5, ink); m.rect(at, y, 4, 3, 0xffffff); m.rect(at, y + 3, 4, 5, c); m.rect(at + 4, y + 5, 3, 3, c)
         }
@@ -60,8 +63,8 @@ enum OfficeChristmas {
     static func garland(_ m: Pixmap, _ x: Int, _ wide: Int) {
         for i in 0 ..< wide {
             let sag = Int(4 * abs(sin(Double(i) / Double(wide) * .pi * 6)))
-            m.rect(x + i, 4 + sag, 1, 3, i % 3 == 0 ? greenLight : i % 3 == 1 ? green : greenDark)
-            if i % 11 == 5 { m.rect(x + i - 1, 6 + sag, 2, 2, i % 2 == 0 ? red : gold) }
+            m.rect(x + i, 4 + sag, 1, 3, i % 3 == 0 ? 0x86ab84 : i % 3 == 1 ? 0x5f8a62 : 0x47694b)
+            if i % 11 == 5 { m.rect(x + i - 1, 6 + sag, 2, 2, i % 2 == 0 ? 0xb5524a : gold) }
         }
     }
 
