@@ -1,8 +1,8 @@
-// The Virtual Office window: the picture, the small bars over it, the pop-ups with the games
-// and boards, and the call's buttons.
+// The Virtual Office window: the picture, the small bars over it, what lies over it while
+// I'm zoomed in on a game or a board, and the call's buttons.
 //
 // The panel (main.ts) knows the team and owns the call: it tells this window who's here and
-// what teammates do, passes on what I do, and carries the coin and tennis over the call.
+// what teammates do, passes on what I do, and carries the coin and table tennis over the call.
 
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -15,9 +15,9 @@ import { type Reaction, REACTIONS } from "./officeFun";
 import { TUNE_LIST } from "./officeMusic";
 import { type PetKind, petCall, petFood, petUncall } from "./officePets";
 import { CHRISTMAS, type Facing, type Person } from "./officePlan";
-import { OfficePopup } from "./officePopup";
 import { type OfficeSignal, refNow } from "./officeShared";
-import { ten, tenPeersChanged, tenReceive, tenStep } from "./officeTennis";
+import { pong, pongPeersChanged, pongReceive, pongStep, tableHost } from "./officeTable";
+import { OfficeZoom } from "./officeZoom";
 import { redrawSoundboard, soundboardCard, toggleFavourite } from "./soundboard";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -45,21 +45,17 @@ void listen<Roster>("office-roster", (e) => {
 void listen<OfficeSignal[]>("office-signals", (e) => e.payload.forEach((s) => office.receive(s))).catch(() => {});
 void listen("office-forget", () => location.reload()).catch(() => {});
 
-// The coin and tennis, over the call.
+// The coin and table tennis, over the call.
 /** A flip that opened this window: shown once I'm in my room here. */
 let flip: { name: string; heads: boolean } | undefined;
 function heard(m: CallMessage, from: string) {
   if (m.t === "coin" && typeof m.heads === "boolean" && m.flip) {
     if (startFlip(m.heads, nameFor(from), m.flip)) flip = { name: nameFor(from), heads: m.heads };
-  } else if (m.t.startsWith("tennis")) tenReceive(m, from);
+  } else if (m.t.startsWith("pong")) pongReceive(m, from);
 }
-listenToCall(heard, tenPeersChanged);
-let lastTennis = performance.now();
-setInterval(() => {
-  const now = performance.now(), dt = Math.min((now - lastTennis) / 1000, 0.05);
-  lastTennis = now;
-  if (ten.a || ten.b) tenStep(dt, now);
-}, 1000 / 60);
+listenToCall(heard, pongPeersChanged);
+tableHost.hears = () => office.atGame("tableTennis");
+setInterval(() => { if (pong.a || pong.b) pongStep(); }, 1000 / 60);
 
 /** While the office isn't on screen nothing moves, plays or is sent. */
 async function look() {
@@ -96,9 +92,11 @@ setInterval(step, 1000 / 30);
 
 // ------------------------------------------------------------------ the picture
 
-const popup = new OfficePopup(office, $("screen"));
+const zoom = new OfficeZoom(office, $("screen"), $("notices"));
 const stage = $<HTMLCanvasElement>("stage"), g = stage.getContext("2d")!;
 let dirty = false;
+/** While the view is anywhere but on the whole office, every frame counts. */
+const moving = () => !!office.screen || office.camera.gliding(office.now());
 function fit(c: HTMLCanvasElement) {
   const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1, w = Math.round(r.width * k), h = Math.round(r.height * k);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
@@ -106,12 +104,14 @@ function fit(c: HTMLCanvasElement) {
 }
 function frame() {
   requestAnimationFrame(frame);
-  if (!dirty) return;
+  const again = !dirty;
+  if (again && !(shown && moving())) return;
   dirty = false;
   const { W, H, k } = fit(stage);
   g.setTransform(k, 0, 0, k, 0, 0);
-  drawOffice(office, g, W, H, office.lastStep);
-  popup.draw(office.lastStep);
+  // Close up only what's over the picture moves that smoothly.
+  if (!again || office.camera.gliding(office.now())) drawOffice(office, g, W, H, office.lastStep, undefined, again);
+  zoom.draw(office.now());
 }
 requestAnimationFrame(frame);
 
@@ -126,7 +126,7 @@ for (const type of ["keydown", "keyup"] as const) document.addEventListener(type
   const way = KEYS[e.code];
   if (e.code === "Escape" && down && !$("sounds").hidden) return showSounds(false);
   if (down && !plain) return;
-  if (office.popupKey(e.code, down, e.repeat, way)) return e.preventDefault();
+  if (office.zoomKey(e.code, down, e.repeat, way)) return e.preventDefault();
   if (!way) return;
   office.key(way, down);
   e.preventDefault();
@@ -143,7 +143,7 @@ const actions: Record<string, () => void> = {
   gift: () => { const g = office.myGift; if (g) office.wearGift(!g.worn); else office.openGift(); },
   tune0: () => office.putOn(0), tune1: () => office.putOn(1), tune2: () => office.putOn(2), tune3: () => office.putOn(3),
   hush: () => office.muteMusic(!office.musicMuted), close: () => { office.prompt = undefined; },
-  eat: () => office.eat(), toast: () => office.toast(), pull: () => office.pull(), build: () => office.build(), splash: () => office.splash(), stop: () => office.stopDoing(),
+  eat: () => office.eat(), toast: () => office.toast(), pull: () => office.pull(), build: () => office.build(), splash: () => office.splash(), spin: () => office.spin(), stop: () => office.stopDoing(),
 };
 function promptBar() {
   const at = office.prompt;
@@ -171,6 +171,7 @@ function doingBar() {
     fish: () => choice("pull", "🎣", d.item === "bite" ? "Pull now!" : "Wait for a bite…", d.item === "bite"),
     castle: () => CHRISTMAS ? choice("build", "⛄️", "Add some snow") : choice("build", "🏖️", "Add some sand"),
     swim: () => choice("splash", "💦", "Splash"),
+    skate: () => choice("spin", "⛸️", "Spin"),
   }[d.act]();
   return `${html}<button class="plain" data-do="stop">${d.act === "swim" ? "Get out" : "Stop"}</button>`;
 }
@@ -204,7 +205,7 @@ function renderBars() {
   put($("doing"), doingBar());
   put($("call"), callButtons(), false);
   put($("caption"), esc(office.caption), false);
-  popup.render();
+  zoom.render(office.now());
 }
 $("reactions").innerHTML = REACTIONS.map((r) => `<button data-react="${r.id}" title="${r.help}" aria-label="${r.help}">${r.emoji}</button>`).join("");
 

@@ -4,7 +4,7 @@ import type { OfficeStore } from "./office";
 import { type CallMessage, pretendCall } from "./officeCall";
 import { ACT_SPOTS } from "./officeRelax";
 import { type Person, SHIRTS } from "./officePlan";
-import { tenPeersChanged } from "./officeTennis";
+import { pongPeersChanged } from "./officeTable";
 
 export function startDemo(office: OfficeStore, inCall: (room?: number) => void, heard: (m: CallMessage, from: string) => void) {
   const fake = (n: number, name: string, room: number, more: Partial<Person> = {}): Person => ({ id: `${n}${n}${n}${n}0000-1111-4111-8111-00000000000${n}`, name, room, shirt: SHIRTS[(n - 1) % SHIRTS.length], ...more });
@@ -16,7 +16,7 @@ export function startDemo(office: OfficeStore, inCall: (room?: number) => void, 
   // Whoever is in my room is on the pretend call with me.
   const call = () => {
     const names = Object.fromEntries(office.roster.map((p) => [p.id, p.name])), colors = Object.fromEntries(office.roster.map((p, i) => [p.id, ["#ff375f", "#30d158", "#0a84ff", "#ffd60a", "#bf5af2", "#ff9f0a", "#64d2ff"][i]]));
-    pretendCall({ me: me.id, inRoom: me.room > 0, peers: office.roster.filter((p) => p !== me && p.room === me.room && me.room > 0).map((p) => p.id), names, colors }, tenPeersChanged);
+    pretendCall({ me: me.id, inRoom: me.room > 0, peers: office.roster.filter((p) => p !== me && p.room === me.room && me.room > 0).map((p) => p.id), names, colors }, pongPeersChanged);
   };
   inCall(1); call(); setInterval(call, 500);
   office.go = (room) => setTimeout(() => { me.room = room; inCall(room || undefined); if (!room) me.muted = me.hand = me.sharing = false; }, 120);

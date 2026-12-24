@@ -3,7 +3,6 @@
 // the call; it forwards "games" messages from the room to the office window, sends ours to
 // the room, and tells us who's who.
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { sound, soundsOn } from "./synth";
 
 export interface CallPeople {
   me: string;
@@ -27,7 +26,7 @@ export interface CallMessage {
   heads?: boolean; flip?: string; side?: string;
   left?: string; right?: string; scoreL?: number; scoreR?: number; phase?: string; winner?: string;
   bx?: number; by?: number; vx?: number; vy?: number; y?: number; x?: number; bz?: number; vz?: number;
-  server?: string; swinging?: boolean; lob?: boolean; cx?: number; cy?: number;
+  server?: string; swinging?: boolean; swingingB?: boolean; cx?: number; cy?: number;
 }
 export function sendCall(m: CallMessage, reliable: boolean) {
   if (inRoom()) void emitTo("main", "games-send", { text: JSON.stringify(m), reliable }).catch(() => {});
@@ -45,10 +44,3 @@ export function listenToCall(heard: (m: CallMessage, from: string) => void, chan
 }
 /** For the preview and the self-test: a call without the panel. */
 export function pretendCall(people: CallPeople, changed: () => void) { ctx = people; changed(); }
-
-export function blip() {
-  if (!soundsOn()) return;
-  const audio = sound(), o = audio.createOscillator(), g = audio.createGain();
-  o.frequency.value = 1318.5; g.gain.setValueAtTime(0.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
-  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.13);
-}

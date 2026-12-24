@@ -49,12 +49,16 @@ export function stockings(m: Pix, x: number, y: number) {
   }
 }
 
-/** Greenery in swags along the top of a wall. */
+/** Full greenery in swags along the top of a wall, a red bow wherever it's pinned up. */
 export function garland(m: Pix, x: number, wide: number) {
   for (let i = 0; i < wide; i++) {
     const sag = int(4 * Math.abs(Math.sin(i / wide * Math.PI * 6)));
-    m.rect(x + i, 4 + sag, 1, 3, i % 3 === 0 ? GREEN_LIGHT : i % 3 === 1 ? GREEN : GREEN_DARK);
+    m.rect(x + i, 3 + sag + (i % 2), 1, 5, i % 3 === 0 ? GREEN_LIGHT : i % 3 === 1 ? GREEN : GREEN_DARK);
     if (i % 11 === 5) { m.rect(x + i - 1, 6 + sag, 2, 2, i % 2 === 0 ? RED : GOLD) }
+  }
+  for (let k = 1; k < 6; k++) {
+    const at = x + idiv(wide * k, 6);
+    m.rect(at - 4, 3, 4, 4, RED); m.rect(at + 1, 3, 4, 4, RED); m.rect(at - 1, 4, 3, 3, RED_DARK); m.rect(at - 3, 7, 2, 4, RED); m.rect(at + 2, 7, 2, 4, RED);
   }
 }
 

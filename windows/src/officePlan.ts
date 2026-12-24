@@ -24,10 +24,19 @@ const block = (x: number, y: number, w: number, h: number): Block => ({ x, y, w,
 /** Room 1's big shared table, from the room's left edge. */
 export const TABLE = block(50, 134, 172, 34);
 export const TABLE_SEATS = [74, 112, 160, 198];
-/** Room 2's: two sofas facing each other, with a low table between and poufs behind it. */
-export const COUCHES = [block(48, 126, 30, 60), block(194, 126, 30, 60)];
-export const LOW_TABLE = block(112, 152, 48, 20);
-export const POUFS = [118, 154];
+/** Room 2's, on the right: a sofa facing two armchairs, with a low table between and poufs
+ *  behind it. The left of the room is for table tennis (see officeTable.ts). */
+export const COUCH = block(238, 118, 30, 60);
+export const ARMCHAIRS = [132, 170], ARMCHAIRS_LEFT = 150;
+export const LOW_TABLE = block(184, 144, 48, 20);
+export const POUFS = [190, 226];
+export const TENNIS_TABLE = block(73, 141, 54, 49);
+/** Where Room 1's coin stand and Room 2's four in a row stand, along the front wall. */
+export const COIN_STAND = 165, FOUR_TABLE = 160;
+/** At Christmas a fireplace stands under Room 2's board. */
+export const HEARTH = block(161, 72, 64, 26);
+/** The pantry counter, from a room's left edge, and where its three parts begin. */
+export const PANTRY = block(1, 178, 68, 54), PANTRY_PARTS = [0, 26, 43, 68];
 /** The rows of deck chairs on the beach. */
 export const SOFAS = [[60, 318], [434, 276]];
 const SOFA_W = 66;
@@ -50,8 +59,8 @@ const ALL_SPOTS: Spot[][] = [0, 1, 2, 3].map((room) => {
     ...TABLE_SEATS.map((x) => seat(x, TABLE.y - 2, "down", true)), ...TABLE_SEATS.map((x) => seat(x, 180, "up")),
     ...stand([[110, 206], [166, 206], [118, 114], [30, 178], [238, 178], [200, 206]])];
   if (room === 2) return [
-    seat(66, 146, "right"), seat(206, 146, "left"), seat(POUFS[0], 138), seat(POUFS[1], 138), seat(66, 172, "right"), seat(206, 172, "left"),
-    ...stand([[150, 106], [186, 106], [110, 198], [166, 198], [30, 154], [238, 154]])];
+    seat(168, ARMCHAIRS[0], "right"), seat(250, 138, "left"), seat(POUFS[0], 130), seat(POUFS[1], 130), seat(168, ARMCHAIRS[1], "right"), seat(250, 164, "left"),
+    ...stand([[140, 108], [236, 108], [30, 150], [156, 200], [34, 170], [242, 198]])];
   return [
     ...SOFAS.flatMap((s) => [11, 33, 55].map((d) => seat(s[0] + d, s[1] + 19))),
     ...stand([[120, 298], [398, 306], [422, 322], [38, 306], [206, 330], [358, 350], [60, 354], [546, 314], [150, 298], [238, 358]])];
@@ -86,11 +95,11 @@ export const BLOCKS: Block[] = (() => {
     const x = left(room);
     // The front wall, either side of the doorway, and what stands along it.
     b.push(block(x, 235, 120, 15), block(x + 152, 235, 120, 15));
-    b.push(block(x, 214, 30, 21), block(x + (room === 1 ? 196 : 176), 214, room === 1 ? 76 : 96, 21));
+    b.push(block(x, 214, 69, 21), block(x + (room === 1 ? 196 : 232), 214, room === 1 ? 76 : 40, 21));
   }
   const x1 = left(1), x2 = left(2);
-  b.push(block(x1 + TABLE.x, TABLE.y, TABLE.w, 52), block(x1 + 20, 72, 52, 24), block(x1 + 138, 72, 96, 26));
-  for (const f of [...COUCHES, LOW_TABLE]) b.push(block(x2 + f.x, f.y, f.w, f.h));
+  b.push(block(x1 + TABLE.x, TABLE.y, TABLE.w, 52), block(x1 + 20, 72, 52, 24), block(x1 + 138, 72, 96, 26), block(x1 + 238, 72, 14, 25));
+  for (const f of [COUCH, LOW_TABLE, TENNIS_TABLE, block(ARMCHAIRS_LEFT, 114, 30, 68), ...(CHRISTMAS ? [HEARTH] : [])]) b.push(block(x2 + f.x, f.y, f.w, f.h));
   b.push(block(x2 + 74, 72, 40, 25));
   // The beach
   for (const s of SOFAS) b.push(block(s[0] - 3, s[1] + 4, SOFA_W + 6, 17));
@@ -112,8 +121,8 @@ export const open: boolean[] = Array.from({ length: COLS * ROWS }, (_, i) => !re
 // older versions may still place someone, so standing there stays allowed.
 export const free: boolean[] = (() => {
   const things = [block(86, 279, 20, 7), block(352, 324, 22, 6), block(148, 320, 20, 8), block(466, 314, 28, 8), // snowman, music, fire, castle
-    block(512, 294, 40, 7), block(356, 291, 26, 5), block(228, 303, 104, 5), // hammock, signpost, net
-    block(left(1) + 63, 227, 10, 4), block(left(2) + 69, 226, 38, 5)]; // coin, four in a row
+    block(512, 294, 40, 7), block(356, 291, 26, 5), // hammock, signpost
+    block(left(1) + COIN_STAND + 2, 227, 10, 4), block(left(2) + FOUR_TABLE + 3, 226, 38, 5)]; // coin, four in a row
   if (CHRISTMAS) things.push(block(187, 280, 18, 7));
   return open.map((ok, i) => ok && !reaches(things, i));
 })();
@@ -182,27 +191,41 @@ export function path(a: P, b: P, clear = false): P[] {
 
 /** Where each room's ball lies at first. */
 export const ballHome = (zone: number): P =>
-  zone === 0 ? { x: 390, y: 402 } : zone === 3 ? { x: 206, y: 358 } : { x: left(zone) + (zone === 1 ? 108 : 98), y: zone === 1 ? 218 : 206 };
+  zone === 0 ? { x: 390, y: 402 } : zone === 3 ? { x: 206, y: 358 } : { x: left(zone) + (zone === 1 ? 108 : 136), y: zone === 1 ? 218 : 200 };
 /** The hammock. */
 export const BED: P = { x: 532, y: 288 };
 /** Where to stand for a drink, best first. */
 export const drinkSpots = (zone: number): P[] =>
-  zone === 3 ? [{ x: 58, y: 278 }, { x: 58, y: 294 }] : [{ x: left(zone) + 38, y: 226 }, { x: left(zone) + 38, y: 210 }];
+  zone === 3 ? [{ x: 58, y: 278 }, { x: 58, y: 294 }] : [{ x: left(zone) + 78, y: 226 }, { x: left(zone) + 92, y: 226 }];
 export const atDrinks = (p: P, zone: number) => drinkSpots(zone).some((s) => near(s, p) < 2);
 export function drinksAt(p: P): number | undefined {
   if (isIn(block(0, 240, 50, 46), p)) return 3;
-  return INDOORS.find((n) => isIn(block(left(n) + 17, 194, 14, 40), p));
+  return pantryPart(p, 1);
 }
-export const coffeeAt = (p: P) => INDOORS.find((n) => isIn(block(left(n) + 3, 194, 14, 40), p));
+/** The room, if a point is on the `part`th part of its pantry. */
+function pantryPart(p: P, part: number) {
+  const room = INDOORS.find((n) => isIn({ ...PANTRY, x: left(n) + PANTRY.x }, p));
+  if (room === undefined) return undefined;
+  const x = Math.trunc(p.x) - left(room) - PANTRY.x;
+  return (x < PANTRY_PARTS[1] ? 0 : x < PANTRY_PARTS[2] ? 1 : 2) === part ? room : undefined;
+}
+export const coffeeAt = (p: P) => pantryPart(p, 0);
+/** What's on the rack, from the top shelf down. What someone nibbles travels as their `drink`. */
+export type Snack = "chips" | "cookies" | "popcorn";
+export const SNACKS: Snack[] = ["chips", "cookies", "popcorn"];
+export function snackAt(p: P): { room: number; snack: Snack } | undefined {
+  const room = pantryPart(p, 2);
+  return room === undefined ? undefined : { room, snack: p.y < 191 ? "chips" : p.y < 201 ? "cookies" : "popcorn" };
+}
 export const isBed = (p: P) => isIn(block(506, 262, 52, 40), p);
 /** Where a room's mirror ball hangs. */
 export const mirrorBallX = (room: number) => left(room) + (room === 1 ? 114 : 122);
 /** Where to stand to decorate a room's tree, best first. */
 export const treeSpots = (room: number): P[] =>
-  room === 3 ? [{ x: 178, y: 282 }, { x: 178, y: 266 }] : [{ x: left(room) + 250, y: 194 }, { x: left(room) + 234, y: 194 }];
+  room === 3 ? [{ x: 178, y: 282 }, { x: 178, y: 266 }] : [{ x: left(room) + 226, y: 194 }, { x: left(room) + 210, y: 194 }];
 /** The tree's top left corner. */
-export const tree = (room: number): P => (room === 3 ? { x: 184, y: 247 } : { x: left(room) + 244, y: 193 });
-export const treeAt = (p: P) => (CHRISTMAS ? [1, 2, 3].find((n) => isIn(block(tree(n).x, tree(n).y, 24, 40), p)) : undefined);
+export const tree = (room: number): P => (room === 3 ? { x: 184, y: 247 } : { x: left(room) + 234, y: 172 });
+export const treeAt = (p: P) => (CHRISTMAS ? [1, 2, 3].find((n) => isIn(block(tree(n).x, tree(n).y, n === 3 ? 24 : 38, n === 3 ? 40 : 62), p)) : undefined);
 /** Which row of deck chairs a point is on. */
 export function sofaAt(p: P): number | undefined {
   const i = SOFAS.findIndex(([x, y]) => isIn(block(x - 3, y - 6, 72, 30), p));
@@ -221,7 +244,7 @@ export interface Person {
   talking?: boolean; muted?: boolean; dnd?: boolean; hand?: boolean; sharing?: boolean;
   /** A spot they chose themselves; without one they're in their own chair. */
   target?: P;
-  /** "water" or "coffee" (a coconut) while they have a drink. */
+  /** "water", "mug" or "coffee" (a coconut) while they have a drink, or a snack: "chips", "cookies" or "popcorn". */
   drink?: string; lie?: boolean;
   /** A reaction, and a count so the same one can be sent twice. */
   react?: string; reactN?: number;

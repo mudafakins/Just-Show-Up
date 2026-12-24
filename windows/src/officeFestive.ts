@@ -88,10 +88,12 @@ export class Snow {
 // ------------------------------------------------------------------ pictures
 
 // Where ornaments hang on the 24 × 40 tree, from the top down.
+// And on the rooms' 38 × 62 one.
+const BIG_PLACES = [[18, 14], [14, 21], [21, 23], [11, 29], [25, 31], [16, 31], [8, 38], [21, 37], [28, 38], [11, 46], [18, 46], [25, 45]];
 const PLACES = [[11, 10], [8, 15], [13, 14], [10, 19], [16, 19], [6, 20], [8, 25], [14, 24], [18, 27], [4, 28], [11, 28], [15, 28]];
 
-export function drawOrnaments(m: Pix, x: number, top: number, all: number[]) {
-  PLACES.forEach((p, i) => {
+export function drawOrnaments(m: Pix, x: number, top: number, all: number[], big = false) {
+  (big ? BIG_PLACES : PLACES).forEach((p, i) => {
     const px = x + p[0], py = top + p[1];
     switch (all[i]) {
       case 1: m.rect(px - 1, py, 4, 3, RED); m.rect(px, py - 1, 2, 5, RED); m.rect(px, py, 1, 1, 0xffffff); break;

@@ -2,23 +2,25 @@
 // it (Room 3), and a boat for whoever is in no room, with everyone who's online as a small
 // character. This is what happens there; officeDraw.ts draws it. The same as the Mac app's
 // Office.swift, OfficePlay.swift, OfficeBoard.swift, OfficeRelax.swift, OfficeGames.swift,
-// OfficeFour.swift, OfficeDarts.swift, OfficeFestive.swift and OfficePopup.swift.
+// OfficeFour.swift, OfficeDarts.swift, OfficeFestive.swift and OfficeZoom.swift.
 // All times are in seconds since 2001.
 
 import { RooftopRun } from "./officeArcade";
-import { coin, FLIP_SECONDS, flipCoin } from "./officeCoin";
+import { Camera } from "./officeCamera";
+import { FLIP_SECONDS, flipCoin } from "./officeCoin";
 import { COOKIE_SECONDS, type Gift, type GiftOfDay, GIFTS, loadGift, ORNAMENT_PLACES, saveGift, Snow } from "./officeFestive";
 import { airTime, type BallPlace, hoopAt, isReaction, officeSounds as sounds, placeBall, type Reaction, REACTION_SECONDS, shotTime } from "./officeFun";
 import { type Dart, DART_FLIGHT, dartTotal, FourGame, type Game, gameAt, gameRoom, gameSpots, gameTitle } from "./officeGames";
 import { OfficeMusic, TUNE_LIST } from "./officeMusic";
+import { RINK, skater, SNACK_HINTS } from "./officePantry";
 import { isPet, type PetKind, petName, Pets } from "./officePets";
 import {
   atDrinks, ballHome, BED, boardAt, CHRISTMAS, clickedRoom, coffeeAt, drinksAt, drinkSpots, type Facing, hashID, INDOORS, isBed, isFree, isIn, isOpen, left, mirrorBallX, near, nearestOpen, type P, path,
-  type Person, places, roomAt, same, sofaAt, spots, treeAt, treeSpots,
+  type Person, places, roomAt, same, type Snack, snackAt, SNACKS, sofaAt, spots, treeAt, treeSpots,
 } from "./officePlan";
 import { ACT_HINTS, ACT_SPOTS, actAt, browned, CASTLE, CASTLE_FADES, CASTLE_FALLS, CASTLE_STANDS, castleName, CATCHES, FIREPLACE, isActivity, PIER_MIDDLE } from "./officeRelax";
 import { type Activity, type Ball, BH, type BoardLine, type BoardNote, BW, CASTLE_TOP, MOST_LINES, MOST_POINTS, type OfficeSignal, refNow, sameThing, Shared, type Thing } from "./officeShared";
-import { C as COURT, CPU, ten, tenB, tenLeave, tenPlayer } from "./officeTennis";
+import { CPU, feetAt, isPlayer, isSideB, pong, pongLeave, pongSwing, vsComputer } from "./officeTable";
 import { soundsOn } from "./synth";
 
 export interface Walker {
@@ -37,7 +39,7 @@ export interface Effect {
 }
 const noEffect = (): Effect => ({ drinkSince: 0, reactN: 0, reactSince: 0, actSince: 0, itemN: 0, itemSince: 0 });
 
-/** What I'm doing now. `item`: "toast", "eat0"–"eat2", "wait", "bite", "got0"–"got7", "build", "splash". */
+/** What I'm doing now. `item`: "toast", "eat0"–"eat2", "wait", "bite", "got0"–"got7", "build", "splash", "spin". */
 export interface Doing { act: Activity; spot: P; arrived: boolean; item?: string; itemN: number; itemSince: number; biteAt: number }
 export type Screen = { k: "board"; room: number } | { k: "arcade" } | { k: "game"; game: Game; room: number };
 /** What the bar at the bottom offers a choice for. */
@@ -45,6 +47,8 @@ export type Prompt = { k: "pet"; pet: PetKind } | { k: "music" } | { k: "tree"; 
 type Switch = 0 | 1 | 2;
 export const LAMP = 0, PARTY = 1, FAN = 2;
 
+/** How long a pirouette takes. */
+const SPIN = 1.4;
 const SPEED = 105, KEY_SPEED = 90, DRINK_SECONDS = 50;
 export const ARCADE_SPOT: P = { x: left(2) + 94, y: 110 };
 export const atArcade = (p: P) => Math.abs(p.x - ARCADE_SPOT.x) < 16 && Math.abs(p.y - ARCADE_SPOT.y) < 4;
@@ -54,6 +58,8 @@ export const COFFEE = "mug";
 export const bobAt = (t: number) => Math.round(1.6 * Math.sin(t * 1.3));
 const sips = (age: number) => age > 4 && age % 7 < 0.9;
 export { sips };
+const isSnack = (s?: string): s is Snack => (SNACKS as string[]).includes(s ?? "");
+const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export class OfficeStore {
   // From and to the panel
@@ -84,7 +90,13 @@ export class OfficeStore {
   prompt?: Prompt;
   /** Something to tell me for a moment, in place of the hint. */
   note?: string;
+  /** What I'm playing or drawing on; the view is zoomed in on it. */
   screen?: Screen;
+  readonly camera = new Camera();
+  /** Who is flipping the coin, while I could go and watch. */
+  coinInvite?: string;
+  /** My pen on the board; undefined is the rubber. */
+  pen?: number = 0;
   doing?: Doing;
   musicMuted = localStorage.getItem("officeMusicMuted") === "1";
   reactionCount = 0;
@@ -113,7 +125,7 @@ export class OfficeStore {
   private due: { at: number; play: () => void }[] = [];
   private wasSipping = false;
   private noteUntil = 0;
-  private pen?: { room: number; id: string; sent: number; sentAt: number };
+  private line?: { room: number; id: string; sent: number; sentAt: number };
   private runStep = 0; private runEnded = 0;
 
   constructor() {
@@ -126,6 +138,7 @@ export class OfficeStore {
 
   /** Now, or the self-test's clock when that's ahead. */
   get clock() { return Math.max(refNow(), this.lastStep); }
+  now() { return this.clock; }
   get balls() { return this.shared.balls; }
   get myDrink() { return this.clock < this.drinkUntil ? this.drinkKind : undefined; }
   get myReaction() { return this.clock < this.reactionUntil ? this.reaction : undefined; }
@@ -234,8 +247,8 @@ export class OfficeStore {
 
   /** A click: walk there, and join the room it's in (the boat means leaving mine). */
   click(p: P) {
-    // A click beside the small pop-up closes it and does what it always does, but doesn't spoil a game.
-    if (this.screen) { if (this.busyPlaying) return; this.closeScreen(); }
+    // A click beside what I'm zoomed in on only zooms out again, and doesn't spoil a game.
+    if (this.screen) { if (!this.busyPlaying) this.closeScreen(); return; }
     const w = this.mine;
     if (!w) return;
     const thing = this.thingAt(p);
@@ -258,6 +271,7 @@ export class OfficeStore {
 
   /** Where the pointer is on the floor plan; undefined when it's off it. */
   hover(p?: P) {
+    if (this.screen) p = undefined;
     this.hoveredThing = p && this.thingAt(p);
     this.hoveredRoom = p && !this.hoveredThing ? clickedRoom(p) : undefined;
   }
@@ -296,6 +310,8 @@ export class OfficeStore {
     }
     const more = this.playThingAt(p);
     if (more) return more;
+    const snack = snackAt(p);
+    if (snack) return { k: "snack", n: snack.room, snack: snack.snack };
     const zone = drinksAt(p);
     if (zone !== undefined) return { k: "drink", n: zone };
     const coffee = coffeeAt(p);
@@ -342,7 +358,7 @@ export class OfficeStore {
     const others = this.others, walkTo = (spot: P) => { this.walkMe(spot); this.intent = { thing, spot }; };
     const vacant = (all: P[]) => all.find((s) => !others.some((o) => near(o, s) < 6));
     switch (thing.k) {
-      case "drink": case "coffee": return walkTo(vacant(drinkSpots(n)) ?? drinkSpots(n)[0]);
+      case "drink": case "coffee": case "snack": return walkTo(vacant(drinkSpots(n)) ?? drinkSpots(n)[0]);
       case "tree": return walkTo(vacant(treeSpots(n)) ?? treeSpots(n)[0]);
       case "game": { const all = gameSpots(thing.game!); return walkTo(vacant(all) ?? all[all.length - 1]); }
       case "snowball": return this.throwSnow(thing.id!);
@@ -472,6 +488,11 @@ export class OfficeStore {
           this.drinkUntil = t + DRINK_SECONDS;
           this.effects.get(this.me)!.drink = undefined;
           sounds.brew();
+        } else if (thing.k === "snack") {
+          this.drinkKind = thing.snack;
+          this.drinkUntil = t + DRINK_SECONDS;
+          this.effects.get(this.me)!.drink = undefined;
+          sounds.rustle();
         } else if (thing.k === "ball") this.chase(thing.n!);
         else if (thing.k === "game") this.open({ k: "game", game: thing.game!, room: thing.n! });
         else if (thing.k === "tree") this.prompt = { k: "tree", room: thing.n! };
@@ -482,7 +503,7 @@ export class OfficeStore {
       }
     }
     const e = this.effects.get(this.me), sipping = !!e?.drink && sips(t - e.drinkSince);
-    if (sipping && !this.wasSipping) sounds.sip();
+    if (sipping && !this.wasSipping) { if (isSnack(e!.drink)) sounds.nibble(); else sounds.sip(); }
     this.wasSipping = sipping;
     const due = this.due.filter((d) => d.at <= t);
     this.due = this.due.filter((d) => d.at > t);
@@ -622,7 +643,7 @@ export class OfficeStore {
     if (!this.me) return;
     if (d?.act === act) {
       // Already at it: clicking the thing itself carries on.
-      if (act === "castle") this.build(); else if (act === "swim") this.splash(); else if (act === "fish") this.pull();
+      if (act === "castle") this.build(); else if (act === "swim") this.splash(); else if (act === "skate") this.spin(); else if (act === "fish") this.pull();
       else if (d.item === "toast") this.eat(); else if (!d.item) this.toast();
       return;
     }
@@ -644,7 +665,7 @@ export class OfficeStore {
     if (!d) return;
     this.doing = undefined;
     if (this.myRoom !== 3) return;
-    const away = nearestOpen(d.act === "castle" ? { x: d.spot.x + (d.spot.x < CASTLE.x ? -14 : 14), y: 306 } : d.act === "fire" ? { x: d.spot.x, y: 354 } : { x: d.act === "fish" ? PIER_MIDDLE : d.spot.x, y: 350 });
+    const away = nearestOpen(d.act === "castle" ? { x: d.spot.x + (d.spot.x < CASTLE.x ? -14 : 14), y: 306 } : d.act === "fire" ? { x: d.spot.x, y: 354 } : d.act === "skate" ? { x: d.spot.x < RINK.x ? 206 : 354, y: 340 } : { x: d.act === "fish" ? PIER_MIDDLE : d.spot.x, y: 350 });
     if (away) this.walkMe(away);
   }
   private hold(item?: string) { if (this.doing) { this.doing.item = item; this.doing.itemN++; this.doing.itemSince = this.clock; } }
@@ -670,6 +691,8 @@ export class OfficeStore {
     } else if (this.doing!.item === "wait") { this.say("Too early: wait for the float to dip"); this.cast(); }
   }
   splash() { if (this.at("swim") && (this.doing!.item !== "splash" || this.held > 0.5)) { this.hold("splash"); sounds.splash(); } }
+  /** A pirouette on the ice. */
+  spin() { if (this.at("skate") && (this.doing!.item !== "spin" || this.held > SPIN)) { this.hold("spin"); sounds.glide(); } }
   build() {
     if (!this.at("castle") || (this.doing!.item === "build" && this.held <= 0.6)) return;
     const t = this.clock, now = this.castle(t);
@@ -705,7 +728,7 @@ export class OfficeStore {
     if (!d.arrived) {
       if (me.path.length || near(me.position, d.spot) >= 1) return;
       d.arrived = true;
-      if (d.act === "fire") this.toast(); else if (d.act === "fish") this.cast(); else if (d.act === "castle") this.build(); else this.splash();
+      if (d.act === "fire") this.toast(); else if (d.act === "fish") this.cast(); else if (d.act === "castle") this.build(); else if (d.act === "skate") sounds.glide(); else this.splash();
       return;
     }
     if (d.item === "wait" && t > d.biteAt) { this.hold("bite"); sounds.pop(); }
@@ -714,9 +737,9 @@ export class OfficeStore {
     else if (d.item?.startsWith("eat") && t > d.itemSince + 4) this.hold();
   }
 
-  /** Someone as they should be drawn: on the court, in the boat, in the water, on the pier, on a log. */
+  /** Someone as they should be drawn: at the table, in the boat, in the water, on the pier, on a log. */
   staged(w: Walker, t: number): Walker {
-    const playing = this.onCourt(w, t);
+    const playing = this.atTable(w);
     if (playing) return playing;
     if (w.person.room !== 0 || !seated(w)) return this.posed(w, t);
     // In the boat, up and down with it.
@@ -729,15 +752,22 @@ export class OfficeStore {
     if (e.act) {
       const i = Math.max(0, ACT_SPOTS[e.act].findIndex((s) => near(s, w.position) < 2)), q = clamp((t - e.actSince) / 0.6, 0, 1), to = offset(e.act, i, t);
       const lift = e.act === "swim" && q < 1 ? 18 * 4 * q * (1 - q) : 0, inwards = (middle: number, l: Facing, r: Facing) => (x < middle ? l : r);
+      if (e.act === "skate") {
+        const age = e.item === "spin" ? t - e.itemSince : SPIN, turning = age >= 0 && age < SPIN;
+        return {
+          ...w, position: { x: x + to.x * q, y: y + to.y * q }, walking: !turning, walked: t * 8, // long strides
+          facing: turning ? (["down", "right", "up", "left"] as Facing[])[Math.trunc(age * 11) % 4] : skater(i, t).goesRight ? "right" : "left",
+        };
+      }
       return {
         ...w, position: { x: x + to.x * q, y: y + to.y * q - lift }, sits: e.act === "fire" || w.sits,
         facing: e.act === "fire" ? (i > 1 ? "up" : inwards(FIREPLACE.x, "right", "left")) : e.act === "castle" ? inwards(CASTLE.x, "right", "left") : e.act === "fish" ? inwards(PIER_MIDDLE, "left", "right") : "down",
       };
     }
-    const age = e.left ? t - e.left.at : -1;
-    if (!e.left || age < 0 || age >= 0.4) return w;
+    const age = e.left ? t - e.left.at : -1, back = e.left ? 0.4 + Math.max(0, Math.hypot(e.left.by.x, e.left.by.y) - 50) / 150 : 0;
+    if (!e.left || age < 0 || age >= back) return w;
     // Back up on the sand.
-    return { ...w, position: { x: x + e.left.by.x * (1 - age / 0.4), y: y + e.left.by.y * (1 - age / 0.4) } };
+    return { ...w, position: { x: x + e.left.by.x * (1 - age / back), y: y + e.left.by.y * (1 - age / back) } };
   }
   isSwimming(id: string, t: number) { const e = this.effects.get(id); return e?.act === "swim" && t - e.actSince > 0.55; }
   /** Mostly for arms: busy building or splashing. */
@@ -752,12 +782,12 @@ export class OfficeStore {
   /** The line I'm drawing: starts it, carries it on, and sends it in pieces. */
   draw(room: number, px: number, py: number, c: number): void {
     if (!this.me) return;
-    const x = clamp(Math.trunc(px), 0, BW), y = clamp(Math.trunc(py), 0, BH), t = refNow(), b = this.shared.boards[room], pen = this.pen, line = pen?.room === room ? b.lines.get(pen.id) : undefined;
+    const x = clamp(Math.trunc(px), 0, BW), y = clamp(Math.trunc(py), 0, BH), t = refNow(), b = this.shared.boards[room], pen = this.line, line = pen?.room === room ? b.lines.get(pen.id) : undefined;
     if (!pen || !line) {
       if (b.lines.size >= MOST_LINES) return this.say("The board is full: rub something out first");
       const fresh: BoardLine = { id: crypto.randomUUID().toUpperCase(), by: this.me, n: Math.max(0, ...[...b.lines.values()].map((l) => l.n)) + 1, c, p: [x, y] };
       b.add(fresh);
-      this.pen = { room, id: fresh.id, sent: 2, sentAt: t };
+      this.line = { room, id: fresh.id, sent: 2, sentAt: t };
       return this.tell({ room, wipes: b.wipes, lines: [fresh] });
     }
     const p = line.p, by = this.me;
@@ -777,9 +807,9 @@ export class OfficeStore {
   }
   /** Pen up: sends the whole line once more, in case a piece got lost. */
   endLine() {
-    const pen = this.pen;
+    const pen = this.line;
     if (!pen) return;
-    this.pen = undefined;
+    this.line = undefined;
     const b = this.shared.boards[pen.room], line = b.lines.get(pen.id);
     if (line && line.p.length > 2) this.tell({ room: pen.room, wipes: b.wipes, lines: [line] });
   }
@@ -791,29 +821,48 @@ export class OfficeStore {
   }
   wipe(room: number) {
     if (!this.me) return;
-    this.pen = undefined;
+    this.line = undefined;
     const b = this.shared.boards[room];
     b.follow(b.wipes + 1, this.me);
     this.tell({ room, wipes: b.wipes, wipedBy: this.me });
   }
-  open(screen: Screen) { this.closeScreen(); this.screen = screen; }
+  open(screen: Screen) {
+    this.leave();
+    this.screen = screen;
+    this.hoveredThing = this.hoveredRoom = undefined;
+    this.camera.go(screen, this.clock, calm());
+  }
   /** Closing a game also gives up my side of the table. */
   closeScreen() {
+    if (!this.screen) return;
+    this.leave();
+    this.camera.go(undefined, this.clock, calm());
+  }
+  private leave() {
     const was = this.screen;
     if (!was) return;
     this.endLine();
     this.run.release();
     this.screen = undefined;
     if (was.k === "game" && was.game === "four") this.leaveFour();
-    if (was.k === "game" && was.game === "tennis" && tenPlayer()) tenLeave();
+    if (was.k === "game" && was.game === "tableTennis" && isPlayer()) pongLeave();
   }
   atGame(game: Game) { return this.screen?.k === "game" && this.screen.game === game; }
-  get playingGame() { return (this.atGame("tennis") && tenPlayer()) || (this.atGame("four") && this.myFourSide !== undefined); }
+  get playingGame() { return (this.atGame("tableTennis") && isPlayer()) || (this.atGame("four") && this.myFourSide !== undefined); }
   /** In the middle of something a stray click or key mustn't end. */
   get busyPlaying() { return this.playingGame || (this.screen?.k === "arcade" && this.run.phase === "running"); }
 
-  /** A key while a pop-up is open; false if it means nothing here. */
-  popupKey(code: string, down: boolean, again: boolean, walk?: Facing): boolean {
+  /** Close up, the thing I'm at is drawn in detail, so its small self and whoever would stand in front of it are left out. */
+  closeUp(t = this.clock): Screen | undefined { return this.camera.near(t) > 0.99 ? this.camera.on : undefined; }
+  inTheWay(w: Walker, t: number) { return this.closeUp(t)?.k === "arcade" && w.person.room === 2 && atArcade(w.position); }
+  /** The others in my room who are talking or have a hand up; three at most. */
+  get heardNow(): { name: string; hand: boolean }[] {
+    const here = [...this.walkers.values()].map((w) => w.person).filter((p) => p.room === this.myRoom && p.room > 0 && p.id !== this.me).sort((a, b) => (a.name < b.name ? -1 : 1));
+    return [...here.filter((p) => p.hand).map((p) => ({ name: p.name, hand: true })), ...here.filter((p) => p.talking && !p.hand).map((p) => ({ name: p.name, hand: false }))].slice(0, 3);
+  }
+
+  /** A key while I'm zoomed in; false if it means nothing here. */
+  zoomKey(code: string, down: boolean, again: boolean, walk?: Facing): boolean {
     const s = this.screen;
     if (!s) return false;
     if (code === "Escape") { if (down) this.closeScreen(); return true; }
@@ -822,6 +871,7 @@ export class OfficeStore {
       return true;
     }
     if (this.atGame("coin") && code === "Space") { if (down && !again) flipCoin(); return true; }
+    if (this.atGame("tableTennis") && code === "Space") { if (down && !again) pongSwing(); return true; }
     if (!walk) return false;
     if (down) {
       // Walking off, unless that would spoil a game.
@@ -877,35 +927,34 @@ export class OfficeStore {
     if (this.beatDarts) this.due.push({ at: t + 0.5, play: sounds.cheer });
   }
 
-  // ---------------------------------------------------------------- the coin and the court
+  // ---------------------------------------------------------------- the coin and table tennis
 
-  /** A teammate flipped the coin: in Room 1 the small pop-up shows it to everyone. Busy with
-   *  something else, or in another room, I'm told how it landed. */
+  /** A teammate flipped the coin. The view never jumps by itself: in Room 1 a note offers to watch,
+   *  and everyone who isn't at the coin is told how it landed. */
   showFlip(name: string, heads: boolean) {
-    if (this.myRoom === 1 && this.atGame("coin")) return;
-    if (this.myRoom === 1 && !this.screen) {
-      this.open({ k: "game", game: "coin", room: 1 });
-      // It opened by itself, so it closes by itself; not if I've flipped since.
-      setTimeout(() => { if (this.atGame("coin") && coin.by !== "You" && coin.landed) this.closeScreen(); }, (FLIP_SECONDS + 4) * 1000);
-      return;
-    }
-    setTimeout(() => this.say(`${name} flipped: ${heads ? "Heads" : "Tails"}`), FLIP_SECONDS * 1000);
+    if (this.myRoom === 1 && !this.atGame("coin")) this.coinInvite = name;
+    setTimeout(() => {
+      this.coinInvite = undefined;
+      if (!this.atGame("coin")) this.say(`${name} flipped: ${heads ? "Heads" : "Tails"}`);
+    }, FLIP_SECONDS * 1000);
+  }
+  watchFlip() {
+    this.coinInvite = this.prompt = undefined;
+    if (this.myRoom === 1) this.open({ k: "game", game: "coin", room: 1 });
   }
 
-  /** Someone playing tennis, where they are on the court; undefined if they aren't. */
-  onCourt(w: Walker, t: number): Walker | undefined {
+  /** Someone playing table tennis, at their end of the table; undefined if they aren't. */
+  atTable(w: Walker): Walker | undefined {
     const id = w.person.id;
-    if (this.myRoom !== 3 || w.person.room !== 3 || w.path.length || !ten.a || !ten.b || (id !== ten.a && id !== ten.b)) return undefined;
-    const isA = id === ten.a;
-    return {
-      ...w, position: courtPoint(isA ? ten.posA : ten.posB, tenB()), sits: false, walked: t * 70, facing: isA !== tenB() ? "up" : "down",
-      walking: performance.now() - (isA ? ten.movedA : ten.movedB) < 120,
-    };
+    if (this.myRoom !== 2 || w.person.room !== 2 || w.path.length || !pong.a || !pong.b || (id !== pong.a && id !== pong.b)) return undefined;
+    const isA = id === pong.a, near = isA !== isSideB();
+    return { ...w, position: feetAt(isA ? pong.posA : pong.posB, near, isSideB()), sits: false, walking: false, facing: near ? "up" : "down" };
   }
+  plays(id: string) { const w = this.walkers.get(id); return w ? !!this.atTable(w) : id === CPU; }
   /** The computer, while it plays someone here. */
-  computerPlayer(t: number): Walker | undefined {
-    if (ten.b !== CPU) return undefined;
-    return this.onCourt({ person: { id: CPU, name: "Computer", shirt: 0xc3c9d6, room: 3 } as Person, position: { x: 0, y: 0 }, goal: { x: 0, y: 0 }, path: [], facing: "down", sits: false, atDesk: false, faces: "down", walked: 0, walking: false }, t);
+  computerPlayer(): Walker | undefined {
+    if (!vsComputer()) return undefined;
+    return this.atTable({ person: { id: CPU, name: "Computer", shirt: 0xc3c9d6, room: 2 } as Person, position: { x: 0, y: 0 }, goal: { x: 0, y: 0 }, path: [], facing: "down", sits: false, atDesk: false, faces: "down", walked: 0, walking: false });
   }
 
   // ---------------------------------------------------------------- the arcade machine
@@ -952,9 +1001,10 @@ export class OfficeStore {
     const mine = this.myRoom, thing = this.hoveredThing;
     if (this.note) return this.note;
     const open = this.screen;
-    if (open?.k === "board") return "Drag to draw · Esc closes";
-    if (open?.k === "arcade") return "Space or click to jump, hold to go higher · Esc closes";
-    if (open) return open.game === "coin" ? "Click the coin or press space to flip · Esc closes" : open.game === "darts" ? "Your aim sways: click to throw · Esc closes" : this.playingGame ? "Esc leaves the game" : "Esc closes";
+    if (open?.k === "board") return "Drag to draw · Esc zooms out";
+    if (open?.k === "arcade") return "Space or click to jump, hold to go higher · Esc zooms out";
+    if (open) return open.game === "tableTennis" && this.playingGame ? "Move the mouse and click to hit · Esc leaves the game" : open.game === "coin" ? "Click the coin or press space to flip · Esc zooms out"
+      : open.game === "darts" ? "Your aim sways: click to throw · Esc zooms out" : this.playingGame ? "Esc leaves the game" : "Esc zooms out";
     if (thing) {
       const zone = this.zoneOf(thing);
       if (zone !== mine) return `Join Room ${zone} first to use this`;
@@ -971,6 +1021,7 @@ export class OfficeStore {
     switch (thing.k) {
       case "coffee": return "Click to make a coffee";
       case "drink": return n < 3 ? "Click to get some water" : "Click to get a coconut drink";
+      case "snack": return `Click to take ${SNACK_HINTS[thing.snack!]}`;
       case "ball": { const w = this.holderOf(this.balls[n]); return w ? `Click to take the ball from ${w.person.name}` : "Click to pick up the ball"; }
       case "person": return `Click to throw the ball to ${this.walkers.get(thing.id!)?.person.name ?? "them"}`;
       case "seat": return this.myLie && this.myTarget && same(this.myTarget, spots(3)[n].point) ? "Click to sit up" : "Click to lie down";
@@ -994,16 +1045,10 @@ export class OfficeStore {
   private gameHint(game: Game): string {
     if (game === "coin") return "Click to flip a coin for everyone here";
     if (game === "darts") return `Click to play darts${this.bestText("darts")}`;
-    const seats = game === "tennis" ? [ten.a, ten.b] : [this.fourSeat(0), this.fourSeat(1)], title = gameTitle(game).toLowerCase();
+    const seats = game === "tableTennis" ? [pong.a, pong.b] : [this.fourSeat(0), this.fourSeat(1)], title = gameTitle(game).toLowerCase();
     const names = seats.filter((id) => !!id).map((id) => (id === CPU ? "the computer" : this.walkers.get(id!)?.person.name ?? "Teammate"));
     return names.length === 2 ? `${names[0]} and ${names[1]} are playing · click to watch` : names.length ? `${names[0]} is waiting for someone to play ${title} with · click to join` : `Click to play ${title}`;
   }
-}
-
-/** The court in the snow: from court points to the floor plan. Players see themselves at the near end. */
-export function courtPoint(p: { x: number; y: number; z: number }, turned: boolean): P {
-  const along = turned ? COURT.length - p.y : p.y, across = turned ? -p.x : p.x, y = 356 - (along * 84) / COURT.length;
-  return { x: 280 + across * 2 * (42 + ((y - 272) * 20) / 86), y: y - p.z * 60 };
 }
 
 function walk(w: Walker, distance: number) {
@@ -1020,6 +1065,7 @@ function walk(w: Walker, distance: number) {
 
 /** From the spot on the floor plan to where people are for it. */
 function offset(act: Activity, i: number, t: number): P {
-    return act === "swim" ? { x: (i - 1) * 26 + 6 * Math.sin(t * 0.5 + i * 2), y: 44 + 1.2 * Math.sin(t * 1.6 + i) } : { x: 0, y: 0 };
+  if (act === "skate") { const { at } = skater(i, t), from = ACT_SPOTS.skate[i]; return { x: at.x - from.x, y: at.y - from.y }; }
+  return act === "swim" ? { x: (i - 1) * 26 + 6 * Math.sin(t * 0.5 + i * 2), y: 44 + 1.2 * Math.sin(t * 1.6 + i) } : { x: 0, y: 0 };
 }
 export const seedOf = (id: string) => hashID(id) % 1000;

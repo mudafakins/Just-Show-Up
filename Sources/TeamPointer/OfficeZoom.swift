@@ -131,9 +131,12 @@ extension OfficeStore {
         return atTable(Walker(person: person, position: .zero, goal: .zero))
     }
 
-    /// Whoever stands at the near end, as big as the close-up needs them.
+    /// Whoever stands at the near end, playing or still waiting, as big as the close-up needs them.
     func nearPlayer(_ t: Double) -> (picture: Pixmap, at: CGPoint)? {
-        guard let g = games?.tableTennis, g.a != nil, g.b != nil, let id = g.viewFromB ? g.b : g.a, let w = walkers[id].flatMap(atTable) else { return nil }
+        guard let g = games?.tableTennis else { return nil }
+        let waiting: Walker? = OfficeGame.tableTennis.spots(2).first.flatMap { spot in walkers.values.first { $0.person.room == 2 && hypot($0.position.x - spot.x, $0.position.y - spot.y) < 2 } }
+        let player = g.a != nil && g.b != nil ? (g.viewFromB ? g.b : g.a).flatMap { walkers[$0] }.flatMap(atTable) : nil
+        guard let w = player ?? waiting else { return nil }
         let m = Pixmap(48, 48), x = Int(w.position.x.rounded()) - 24, y = Int(w.position.y.rounded()) - 42
         m.originX = -x; m.originY = -y
         drawPerson(w, m, t)

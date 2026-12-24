@@ -2,7 +2,7 @@
 // dev server running, `await (await import("/src/officeTest.ts")).runTests()` in the
 // console of office.html?demo. Two offices talk to each other as a Mac and a PC would.
 
-import { FAN, LAMP, OfficeStore, PARTY } from "./office";
+import { FAN, LAMP, OfficeStore, PARTY, type Screen } from "./office";
 import { pretendCall } from "./officeCall";
 import { coin, startFlip } from "./officeCoin";
 import { ORNAMENT_PLACES } from "./officeFestive";
@@ -10,12 +10,12 @@ import { RooftopRun } from "./officeArcade";
 import { hoopAt, officeSounds, type Reaction } from "./officeFun";
 import { FourGame, type Game, GAMES, gameSpots } from "./officeGames";
 import { renderTune, TUNE_LIST } from "./officeMusic";
-import { BED, drinkSpots, free, isFree, isOpen, left, near, open, type P, path, type Person, places, roomAt, SHIRTS, spots, treeSpots } from "./officePlan";
+import { BED, drinkSpots, free, isFree, isOpen, left, near, open, IH, IW, ILEFT, ITOP, type P, path, type Person, places, roomAt, SHIRTS, spots, treeSpots } from "./officePlan";
 import { HAUNTS, PET_KINDS, petAllows } from "./officePets";
-import { placeOf } from "./officePopup";
+import { Camera, frameOf, thingAt } from "./officeCamera";
 import { ACT_SPOTS, ACTIVITIES } from "./officeRelax";
 import { CASTLE_TOP, type OfficeSignal, readSignal, refNow, Shared } from "./officeShared";
-import { CPU, ten, tenPeersChanged, tenPlayComputer } from "./officeTennis";
+import { CPU, pong, pongPeersChanged, pongPlayComputer, pongStep, pongSwing, tableHost } from "./officeTable";
 
 const uuid = (n: number) => `${`${n}`.repeat(4)}abcd-1111-4111-8111-00000000000${n}`;
 
@@ -119,7 +119,7 @@ export async function runTests() {
 
   // Only in my own room
   const L = left(1);
-  for (const [x, y, k] of [[L + 7, 70, "lamp"], [L + 262, 70, "fan"], [L + 114, 20, "party"], [L + 200, 30, "board"], [L + 8, 210, "coffee"], [L + 68, 215, "game"], [left(2) + 94, 80, "arcade"], [left(1) + 256, 210, "tree"]] as const) { click(x, y); ok(`${k} works only from inside`, a.thingAt({ x, y })?.k === k && !a.screen && !a.prompt); }
+  for (const [x, y, k] of [[L + 7, 70, "lamp"], [L + 262, 70, "fan"], [L + 114, 20, "party"], [L + 200, 30, "board"], [L + 10, 210, "coffee"], [L + 172, 215, "game"], [left(2) + 94, 80, "arcade"], [left(1) + 253, 205, "tree"]] as const) { click(x, y); ok(`${k} works only from inside`, a.thingAt({ x, y })?.k === k && !a.screen && !a.prompt); }
   tick(0.2); ok("and joins no room", roster[0].room === 3 && !keeper.records.has("light1"));
 
   // The music, on the beach
@@ -129,27 +129,32 @@ export async function runTests() {
   roster[1].talking = false; roster[1].room = 1; tick(0.3); ok("not in the house", b.music.tune === 0 && a.music.tune === 2);
   a.putOn(0); tick(0.2); ok("and stops", a.music.tune === 0);
 
-  // Rooms: lights, coffee, water
+  // Rooms: lights, coffee, water, snacks
+  const shelf = new Map<string, P>();
   click(L + 100, 220); tick(9);
   ok("walked into room 1", roster[0].room === 1 && me().person.room === 1);
   click(L + 7, 70); ok("lamp off", !a.isOn(LAMP, 1) && !b.isOn(LAMP, 1)); tick(1); ok("dark", a.light[1] === 0 && a.light[3] === 1); click(L + 7, 70);
   click(L + 262, 70); click(L + 114, 20); tick(1); ok("fan and party", b.isOn(FAN, 1) && b.isOn(PARTY, 1) && a.party[1] === 1); click(L + 114, 20);
-  click(L + 8, 210); tick(8); ok("coffee", a.myDrink === "mug" && seen().person.drink === "mug");
-  a.stopDoing(); const jug = drinkSpots(1)[1] ?? drinkSpots(1)[0]; ok("water stands beside it", !!jug);
+  click(L + 10, 210); tick(8); ok("coffee", a.myDrink === "mug" && seen().person.drink === "mug");
+  click(L + 36, 205); tick(4); ok("water", a.myDrink === "water" && seen().person.drink === "water");
+  for (let y = 180; y < 232; y += 2) for (let x = 44; x < 68; x += 2) { const t = a.thingAt({ x: L + x, y }); if (t?.snack) shelf.set(t.snack, { x: L + x, y }); }
+  ok("three snacks on the shelf", shelf.size === 3);
+  for (const [snack, at] of shelf) { click(at.x, at.y); tick(4); ok(`${snack} for me`, a.myDrink === snack && seen().person.drink === snack); }
 
   // The tree, and today's gift
-  click(L + 256, 210); tick(8); ok("the tree's bar", a.prompt?.k === "tree");
+  click(L + 253, 205); tick(8); ok("the tree's bar", a.prompt?.k === "tree");
   for (let i = 0; i < ORNAMENT_PLACES + 1; i++) a.hang((i % 5) + 1);
   ok("ornaments for all", b.ornaments(1).every((k) => k > 0) && b.ornaments(1)[0] === (ORNAMENT_PLACES % 5) + 1);
   dice = [0]; a.openGift(); tick(0.2); ok("a gift to wear", a.myWear === "scarf" && seen().person.wear === "scarf"); a.openGift();
   a.wearGift(false); tick(0.2); ok("taken off", !seen().person.wear); localStorage.removeItem("officeGift");
 
   // The coin
-  pretendCall({ me: a.me, inRoom: true, peers: [b.me], names: { [b.me]: "Ben" }, colors: {} }, tenPeersChanged);
+  pretendCall({ me: a.me, inRoom: true, peers: [b.me], names: { [b.me]: "Ben" }, colors: {} }, pongPeersChanged);
   a.closeScreen();
   ok("a new flip counts once", startFlip(true, "Ben", "f1") && !startFlip(true, "Ben", "f1") && coin.heads);
-  a.showFlip("Ben", true); ok("Ben's flip opens beside the stand", a.atGame("coin")); a.closeScreen();
-  click(L + 68, 215); tick(6); ok("the coin opens when I'm there", a.atGame("coin")); click(L + 100, 220); ok("a click beside it closes it", !a.screen);
+  a.showFlip("Ben", true); ok("Ben's flip only offers to watch", !a.screen && a.coinInvite === "Ben"); a.watchFlip(); ok("and shows it on a click", a.atGame("coin") && !a.coinInvite); a.closeScreen();
+  click(L + 172, 215); tick(6); ok("the coin opens when I'm there", a.atGame("coin") && a.closeUp(now)?.k === "game"); const stood = me().goal; click(L + 100, 220); ok("a click beside it only zooms out", !a.screen && near(me().goal, stood) < 1);
+  tick(1); ok("the whole office again", a.camera.near(now) === 0 && a.camera.view(now).w === IW);
 
   // The whiteboard
   click(L + 200, 30); ok("the board opens", a.screen?.k === "board");
@@ -181,10 +186,10 @@ export async function runTests() {
 
   // Four in a row
   roster[0].room = roster[1].room = 2; tick(9);
-  const M = left(2), open4 = (o: OfficeStore) => o.click({ x: M + 88, y: 205 });
+  const M = left(2), open4 = (o: OfficeStore) => o.click({ x: M + 182, y: 205 });
   open4(a); tick(0.2); open4(b); tick(8); ok("both at the table", a.atGame("four") && b.atGame("four") && me().position.x !== a.walkers.get(b.me)!.position.x);
   a.sitAtFour(); b.sitAtFour(); ok("two seats", a.myFourSide === 0 && b.myFourSide === 1 && a.fourSeat(1) === b.me);
-  a.key("up", true); ok("keys don't spoil a game", a.popupKey("ArrowUp", true, false, "up") && a.atGame("four")); a.keys.clear();
+  a.key("up", true); ok("keys don't spoil a game", a.zoomKey("ArrowUp", true, false, "up") && a.atGame("four")); a.keys.clear();
   if (a.four.turn === 1) b.dropFour(6);
   a.dropFour(0); a.dropFour(0); ok("one at a time", a.four.stacks[0].length === 1);
   for (let i = 0; i < 3; i++) { b.dropFour(1); a.dropFour(0); } tick(1);
@@ -197,15 +202,26 @@ export async function runTests() {
   for (const [x, y] of [[0, 0], [0, -0.61], [0, -0.95]]) { a.throwDart(x, y); tick(0.6); }
   ok("50 + 60 + 40, for the team", a.beatDarts && b.best("darts")?.score === 150 && b.best("darts")?.name === "Ann"); tick(1); a.throwDart(0, 0); ok("a new round", !a.darts.length); a.closeScreen();
 
-  // Tennis against the computer
-  roster[0].room = 3; tick(9); click(280, 300); tick(9); ok("the court opens", a.atGame("tennis"));
-  tenPlayComputer("Easy"); ok("I play the computer", ten.a === a.me && ten.b === CPU && a.playingGame && !!a.onCourt(me(), now) && !!a.computerPlayer(now));
-  click(200, 330); ok("a stray click doesn't end it", a.atGame("tennis")); a.closeScreen(); ok("closing does", !ten.a && !ten.b);
-  pretendCall({ me: "", inRoom: false, peers: [], names: {}, colors: {} }, tenPeersChanged);
-  // Pop-ups lie inside the picture and beside what they're about.
-  for (const [W, H] of [[936, 720], [600, 462], [1280, 985]]) for (const s of [{ k: "board", room: 1 }, { k: "board", room: 2 }, { k: "arcade" }, ...GAMES.map((game: Game) => ({ k: "game", game, room: game === "coin" ? 1 : game === "tennis" ? 3 : 2 }))]) {
-    const p = placeOf(s as Parameters<typeof placeOf>[0], W, H); ok(`${JSON.stringify(s)} fits in ${W}`, p.x >= 7 && p.y >= 7 && p.x + p.w * p.k <= W - 7 && p.y + p.h * p.k <= H - 7);
+  // Table tennis against the computer, on the test's own clock
+  const clock = tableHost.now; let ms = 1000; tableHost.now = () => ms;
+  click(M + 100, 165); tick(9); ok("the table opens", a.atGame("tableTennis"));
+  pongPlayComputer("Easy"); ok("I play the computer", pong.a === a.me && pong.b === CPU && a.playingGame && !!a.atTable(me()) && !!a.computerPlayer());
+  click(M + 30, 220); ok("a stray click doesn't end it", a.atGame("tableTennis"));
+  for (let i = 0; i < 60 * 240 && pong.phase !== "over"; i++) { ms += 1000 / 60; if (i % 40 === 0) pongSwing(); pongStep(); }
+  ok(`a match ends at eleven (${pong.scoreA}:${pong.scoreB})`, pong.phase === "over" && Math.max(pong.scoreA, pong.scoreB) >= 11 && !!pong.winner);
+  a.closeScreen(); ok("closing leaves the table", !pong.a && !pong.b); tableHost.now = clock;
+  pretendCall({ me: "", inRoom: false, peers: [], names: {}, colors: {} }, pongPeersChanged);
+  // Zoomed in, the view stays inside the picture, with all of the thing in it.
+  for (const s of [{ k: "board", room: 1 }, { k: "board", room: 2 }, { k: "arcade" }, ...GAMES.map((game: Game) => ({ k: "game", game, room: game === "coin" ? 1 : 2 }))] as Screen[]) {
+    const f = frameOf(s), x = thingAt(s), left = x.x + ILEFT, top = x.y + ITOP;
+    ok(`${JSON.stringify(s)} is in view`, f.x >= 0 && f.y >= 0 && f.x + f.w <= IW && f.y + f.h <= IH && left >= f.x && left + x.w <= f.x + f.w && top + x.h <= f.y + f.h);
   }
+  const eye = new Camera(); eye.go({ k: "arcade" }, 10); ok("the view glides", eye.near(10) === 0 && eye.near(10.25) === 0.5 && eye.near(10.6) === 1); eye.go(undefined, 20, true); ok("or jumps", eye.near(20) === 0);
+
+  // Skating
+  roster[0].room = 3; tick(9); a.start("skate"); tick(9); ok("on the ice", a.doing?.arrived && b.effects.get(a.me)?.act === "skate");
+  const p1 = b.staged(seen(), now).position; tick(1); ok("going round", near(p1, b.staged(seen(), now).position) > 4);
+  a.spin(); tick(0.2); ok("a pirouette", seen().person.item === "spin" && !b.staged(seen(), now).walking); a.stopDoing(); tick(3); ok("off the ice", !a.doing && !b.effects.get(a.me)?.act);
 
   // The hammock and the arcade
   roster[0].room = 3; tick(8); click(BED.x, BED.y - 8); tick(6); ok("in the hammock", b.lies(seen()) === "flat");

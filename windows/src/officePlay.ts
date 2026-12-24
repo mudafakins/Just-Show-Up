@@ -3,26 +3,31 @@
 // OfficePlay.swift.
 
 import { drawNotes } from "./officeFun";
-import { idiv } from "./officePlan";
+import { lampLight as cabinLight } from "./officeCabin";
+import { CHRISTMAS, idiv } from "./officePlan";
 import { made, Pix } from "./pix";
 
 const INK = 0x1a1830, int = Math.trunc, { sin, cos, abs } = Math;
 
 // Lamp: 14 × 42, standing at y 76. The shade's light is drawn live.
 export const lamp = () => made(14, 42, (m) => {
-  m.rect(6, 1, 2, 38, 0x8a5a34); m.rect(3, 38, 8, 3, 0x6e4228); m.soft(2, 3, 10, 11, 0xc7a878); m.rect(2, 6, 10, 1, 0x9a7648); m.rect(2, 10, 10, 1, 0x9a7648);
+  m.rect(6, 1, 2, 38, 0xab8659); m.rect(3, 38, 8, 3, 0x8a6d4c); m.ellipse(7, 8, 5, 6, 0xe6dcc9);
+  for (const y of [5, 8, 11]) m.rect(2, y, 10, 1, 0xc9bba2); // a paper lantern on a stand
 });
 export function lampLight(m: Pix, x: number, top: number) {
+  if (CHRISTMAS) return cabinLight(m, x, top);
   for (let dy = -12; dy <= 12; dy++) { // a glow, stopping at the wall
     const half = int(13 * Math.sqrt(1 - (dy * dy) / 144)), from = Math.max(x, x + 7 - half);
     m.rect(from, top + 8 + dy, x + 7 + half - from, 1, 0xffe08a, 0.22);
   }
-  m.soft(x + 2, top + 3, 10, 11, 0xffcf6b); m.rect(x + 2, top + 6, 10, 1, 0xe0a040); m.rect(x + 2, top + 10, 10, 1, 0xe0a040); m.rect(x + 5, top + 4, 4, 8, 0xfff3c0);
+  m.ellipse(x + 7, top + 8, 5, 6, 0xffe2a0);
+  for (const y of [5, 8, 11]) m.rect(x + 2, top + y, 10, 1, 0xf0c474);
+  m.rect(x + 5, top + 6, 4, 5, 0xfff6d8);
 }
 
 // Fan: 18 × 42, standing at y 76, blades live.
 export const fan = () => made(18, 42, (m) => {
-  m.ellipse(9, 9, 8, 7, 0xdfe5f2); m.ellipse(9, 9, 6, 5, 0x8c99b8); m.rect(8, 17, 2, 21, 0xb8bed4); m.rect(4, 38, 10, 3, 0x7f88a8);
+  m.ellipse(9, 9, 8, 7, 0xf3ecdf); m.ellipse(9, 9, 6, 5, 0xa39c91); m.rect(8, 17, 2, 21, 0xd6b588); m.rect(4, 38, 10, 3, 0xab8659);
 });
 export function blades(m: Pix, x: number, top: number, on: boolean, t: number) {
   const cx = x + 8, cy = top + 9;
@@ -30,7 +35,7 @@ export function blades(m: Pix, x: number, top: number, on: boolean, t: number) {
     const a = (on ? t * 13 : 0.5) + k * 2.094;
     for (let r = 1; r < 5; r++) m.rect(cx + Math.round(cos(a) * r), cy + Math.round(sin(a) * r), 2, 1, 0xf4fbff);
   }
-  m.rect(cx, cy, 2, 1, 0xe8505b);
+  m.rect(cx, cy, 2, 1, 0xab8659);
   if (on) for (let i = 0; i < 3; i++) { // a breeze
     const q = (t * 1.1 + i * 0.33) % 1;
     m.rect(cx - 10 - int(q * 26), cy + 4 + i * 6, 7, 1, 0xffffff, 0.4 * (1 - q));
@@ -51,10 +56,10 @@ export function mirrorBall(m: Pix, x: number, on: boolean, lit: boolean, t: numb
 
 // Hoop: 28 × 29, on the wall under the room's sign. The score is written on it live.
 export const hoop = () => made(28, 29, (m) => {
-  const trim = 0xe8505b;
-  m.soft(1, 1, 26, 18, trim); m.rect(3, 3, 22, 14, 0xfff0d0); m.rect(3, 3, 22, 7, 0x22284a);
+  const trim = 0xab8659;
+  m.soft(1, 1, 26, 18, trim); m.rect(3, 3, 22, 14, 0xfffaf0); m.rect(3, 3, 22, 7, 0x4a433d);
   m.rect(10, 12, 8, 1, trim); m.rect(10, 12, 1, 5, trim); m.rect(17, 12, 1, 5, trim);
-  m.rect(8, 19, 12, 2, 0xff7a2f);
+  m.rect(8, 19, 12, 2, 0xd0704a);
   for (let y = 0; y < 6; y++) for (let x = idiv(y, 3) + (y % 2); x < 11 - idiv(y, 3); x += 2) m.rect(9 + x, 21 + y, 1, 1, 0xffffff);
 });
 export function drawScore(m: Pix, x: number, top: number, points: number) {
@@ -78,10 +83,10 @@ export function playing(m: Pix, x: number, top: number, on: boolean, t: number) 
 
 /** 40 × 40. */
 export const arcade = () => made(40, 40, (m) => {
-  m.rect(1, 1, 38, 38, 0x5b35b5); m.rect(1, 1, 2, 38, 0x8f6be0); m.rect(1, 1, 38, 7, 0xffc53d); m.rect(2, 2, 36, 5, 0x1c1a3a);
-  m.rect(2, 8, 36, 21, 0x1c1a3a); m.rect(1, 29, 38, 5, 0xf2543d); m.rect(1, 29, 38, 1, 0xff9a80);
-  m.rect(8, 27, 2, 4, 0xe8eefc); m.rect(7, 26, 4, 3, 0x2f55d4); m.rect(25, 31, 3, 2, 0x7fe0c0); m.rect(30, 31, 3, 2, 0xffc53d);
-  m.rect(15, 35, 10, 3, 0x3a2080); m.rect(19, 36, 2, 1, 0xffc53d);
+  m.rect(1, 1, 38, 38, 0xd6b588); m.rect(1, 1, 2, 38, 0xebd4ae); m.rect(1, 1, 38, 7, 0xf3ecdf); m.rect(2, 2, 36, 5, 0x4a433d);
+  m.rect(2, 8, 36, 21, 0x4a433d); m.rect(1, 29, 38, 5, CHRISTMAS ? 0xa8323a : 0xebd4ae); m.rect(1, 29, 38, 1, 0xfbeacb);
+  m.rect(8, 27, 2, 4, 0xe8eefc); m.rect(7, 26, 4, 3, 0xcc8765); m.rect(25, 31, 3, 2, 0x93ab87); m.rect(30, 31, 3, 2, 0xcc8765);
+  m.rect(15, 35, 10, 3, 0xab8659); m.rect(19, 36, 2, 1, 0xf3ecdf);
 });
 /** The machine's little picture, running while someone plays, and the best score on top. */
 export function machine(m: Pix, x: number, top: number, busy: boolean, best: number | undefined, t: number) {

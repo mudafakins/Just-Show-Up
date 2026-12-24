@@ -9,20 +9,21 @@
 import { saneTree } from "./officeFestive";
 import { FourGame, type Game } from "./officeGames";
 import { isPet, petAllows, type PetKind } from "./officePets";
-import { ballHome, isOpen, OH, OW, type P, roomAt } from "./officePlan";
+import { ballHome, isOpen, OH, OW, type P, roomAt, type Snack } from "./officePlan";
 
 /** Seconds since 2001, as the Mac counts them. */
 export const refNow = () => Date.now() / 1000 - 978_307_200;
 
-export type Activity = "fire" | "fish" | "castle" | "swim";
+export type Activity = "fire" | "fish" | "castle" | "swim" | "skate";
 export const CASTLE_TOP = 12, TUNES = 3;
 
 /** Something in the office you can click. `n` is a room (3 is the beach, 0 the boat) or a row of chairs. */
 export interface Thing {
-  k: "drink" | "ball" | "person" | "seat" | "sofa" | "bed" | "lamp" | "party" | "fan" | "hoop" | "pet" | "board" | "music" | "arcade" | "relax" | "coffee" | "snowball" | "tree" | "game" | "net" | "boat";
-  n?: number; id?: string; act?: Activity; game?: Game; pet?: PetKind;
+  k: "drink" | "ball" | "person" | "seat" | "sofa" | "bed" | "lamp" | "party" | "fan" | "hoop" | "pet" | "board" | "music" | "arcade" | "relax" | "coffee" | "snowball" | "tree" | "game" | "boat"
+    | "snack" | "snacks" | "train" | "hearth" | "shelf" | "lowTable";
+  n?: number; id?: string; act?: Activity; game?: Game; pet?: PetKind; snack?: Snack;
 }
-export const sameThing = (a?: Thing, b?: Thing) => !!a && !!b && a.k === b.k && a.n === b.n && a.id === b.id && a.act === b.act && a.game === b.game && a.pet === b.pet;
+export const sameThing = (a?: Thing, b?: Thing) => !!a && !!b && a.k === b.k && a.n === b.n && a.id === b.id && a.act === b.act && a.game === b.game && a.pet === b.pet && a.snack === b.snack;
 
 // ------------------------------------------------------------------ messages
 

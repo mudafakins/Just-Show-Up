@@ -1,14 +1,16 @@
-// Taking it easy on the beach (Room 3): a campfire, fishing, a snow castle and swimming.
+// Taking it easy on the beach (Room 3): a campfire, fishing, a snow castle, swimming, and
+// skating on the rink at Christmas (officePantry.ts).
 // There's fishing from the boat as well. Where people stand for each, and the pictures; the same as the Mac app's OfficeRelax.swift.
 
 import { CHRISTMAS, idiv, isIn, isPier, isSea, type P } from "./officePlan";
+import { onRink } from "./officePantry";
 import { type Activity, CASTLE_TOP } from "./officeShared";
 import { made, mix, Pix } from "./pix";
 
 const INK = 0x1a1830, int = Math.trunc, { sin, round } = Math;
 const points = (...p: [number, number][]): P[] => p.map(([x, y]) => ({ x, y }));
 
-export const ACTIVITIES: Activity[] = ["fire", "fish", "castle", "swim"];
+export const ACTIVITIES: Activity[] = ["fire", "fish", "castle", "swim", "skate"];
 export const isActivity = (s?: string): s is Activity => (ACTIVITIES as string[]).includes(s ?? "");
 /** Where people stand for it, on the shared floor plan. */
 export const ACT_SPOTS: Record<Activity, P[]> = {
@@ -16,6 +18,7 @@ export const ACT_SPOTS: Record<Activity, P[]> = {
   fish: points([381, 386], [395, 390]),
   castle: points([455, 318], [505, 318], [463, 330], [497, 330]),
   swim: points([96, 362], [124, 362], [152, 362]),
+  skate: points([230, 316], [330, 316], [280, 342], [280, 290], [254, 330], [306, 330]),
 };
 export const FIREPLACE: P = { x: 158, y: 330 }, CASTLE: P = { x: 480, y: 322 };
 /** Where whoever fishes from the pier looks away from. */
@@ -32,11 +35,12 @@ export function actAt(p: P, room: number): Activity | undefined {
   if (isIn({ x: 142, y: 302, w: 32, h: 30 }, p)) return "fire";
   if (room === 0 ? isSea(p) : isPier(p)) return "fish";
   if (isIn({ x: 461, y: 288, w: 38, h: 35 }, p)) return "castle";
+  if (onRink(p)) return "skate";
   return room !== 0 && isSea(p) ? "swim" : undefined;
 }
 export const ACT_HINTS: Record<Activity, string> = {
   fire: "Click to sit by the campfire and toast a marshmallow", fish: "Click to go fishing",
-  castle: `Click to help build the ${castleName}`, swim: "Click to go for a swim",
+  castle: `Click to help build the ${castleName}`, swim: "Click to go for a swim", skate: "Click to go skating",
 };
 
 // ------------------------------------------------------------------ the campfire

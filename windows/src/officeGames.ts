@@ -1,30 +1,30 @@
-// The games in the office's rooms. Room 1 has a coin on a stand, Room 2 four in a row and
-// darts, and Room 3 a tennis court in the snow: click one, walk there, and it opens in a
-// small pop-up beside it (officePopup.ts). The same as the Mac app's OfficeGames.swift,
+// The games in the office's rooms. Room 1 has a coin on a stand, Room 2 table tennis, four in
+// a row and darts: click one, walk there, and the view zooms in to play it in place
+// (officeZoom.ts). Table tennis itself is in officeTable.ts. The same as the Mac app's OfficeGames.swift,
 // OfficeFour.swift and OfficeDarts.swift.
 
-import { type Facing, left, near, type P, treeSpots } from "./officePlan";
+import { CHRISTMAS, COIN_STAND, type Facing, FOUR_TABLE, left, near, type P, treeSpots } from "./officePlan";
 import { mix, Pix } from "./pix";
 
-const int = Math.trunc, INK = 0x2a1a24;
+const int = Math.trunc, INK = 0x2a1a24, LINE = 0x5c4a3c;
 
-export type Game = "coin" | "tennis" | "four" | "darts";
-export const GAMES: Game[] = ["coin", "tennis", "four", "darts"];
-export const gameTitle = (g: Game) => ({ coin: "Coin Flip", tennis: "Tennis", four: "Four in a Row", darts: "Darts" })[g];
-export const gamesIn = (room: number): Game[] => (room === 1 ? ["coin"] : room === 2 ? ["four", "darts"] : room === 3 ? ["tennis"] : []);
-export const gameRoom = (g: Game) => (g === "coin" ? 1 : g === "tennis" ? 3 : 2);
+export type Game = "coin" | "tableTennis" | "four" | "darts";
+export const GAMES: Game[] = ["coin", "tableTennis", "four", "darts"];
+export const gameTitle = (g: Game) => ({ coin: "Coin Flip", tableTennis: "Table Tennis", four: "Four in a Row", darts: "Darts" })[g];
+export const gamesIn = (room: number): Game[] => (room === 1 ? ["coin"] : room === 2 ? ["tableTennis", "four", "darts"] : []);
+export const gameRoom = (g: Game) => (g === "coin" ? 1 : 2);
 
 /** Where people stand: the players first, then room to watch. */
 export const gameSpots = (g: Game): P[] => ({
-  coin: [[82, 230], [54, 230]], tennis: [[280, 362], [206, 290], [206, 310], [206, 330]], four: [[58, 230], [118, 230], [78, 210], [98, 210]], darts: [[42, 110], [58, 110]],
+  coin: [[187, 226], [157, 230]], tableTennis: [[100, 211], [50, 170], [50, 152], [100, 130]], four: [[152, 230], [212, 230], [172, 210], [192, 210]], darts: [[42, 110], [58, 110]],
 })[g].map(([x, y]) => ({ x: left(gameRoom(g)) + x, y }));
 
 export function gameAt(p: P): Game | undefined {
   const { y } = p, a = p.x - left(1), b = p.x - left(2);
-  if (a >= 60 && a < 76 && y >= 200 && y < 233) return "coin";
-  if (b >= 66 && b < 111 && y >= 186 && y < 233) return "four";
-  if (b >= 20 && b < 68 && y >= 9 && y < 58) return "darts";
-  return y >= 270 && y < 360 && Math.abs(p.x - 280) < 44 + (y - 270) * 0.22 ? "tennis" : undefined;
+  if (a >= COIN_STAND - 1 && a < COIN_STAND + 15 && y >= 200 && y < 233) return "coin";
+  if (b >= FOUR_TABLE && b < FOUR_TABLE + 45 && y >= 186 && y < 233) return "four";
+  if (b >= 72 && b < 128 && y >= 134 && y < 193) return "tableTennis";
+  return b >= 20 && b < 68 && y >= 9 && y < 58 ? "darts" : undefined;
 }
 
 /** Someone standing at a table's end looks at it. */
@@ -33,7 +33,7 @@ export function facingAt(p: P, room: number): Facing | undefined {
   if (treeSpots(room).some((s) => near(s, p) < 1.5)) return room === 3 ? "right" : "down";
   for (const g of gamesIn(room)) {
     const i = gameSpots(g).findIndex((s) => near(s, p) < 1.5);
-    if (i >= 0) return ({ darts: ["up", "up"], coin: ["left", "right"], tennis: ["up", "right", "right", "right"], four: ["right", "left", "down", "down"] } as Record<Game, Facing[]>)[g][i];
+    if (i >= 0) return ({ darts: ["up", "up"], coin: ["left", "right"], tableTennis: ["up", "right", "right", "down"], four: ["right", "left", "down", "down"] } as Record<Game, Facing[]>)[g][i];
   }
 }
 
@@ -97,35 +97,27 @@ export const dartSway = (t: number): P => ({ x: 0.13 * Math.sin(t * 2.3) + 0.07 
 
 // ------------------------------------------------------------------ pictures
 
-/** Across the court in the snow: 112 × 11. */
-export function net(): Pix {
-  const m = new Pix(112, 11);
-  for (let y = 3; y < 9; y++) for (let x = 3; x < 109; x++) if ((x + y) % 2 === 0) m.rect(x, y, 1, 1, 0xf4f8ff);
-  m.rect(3, 2, 106, 2, 0xffffff); m.rect(55, 3, 2, 7, 0xffffff);
-  for (const x of [0, 108]) { m.rect(x, 0, 4, 11, INK); m.rect(x + 1, 1, 2, 9, 0xffc53d); }
-  return m;
-}
-
 /** 14 × 28: a stand with a cushion; the coin is drawn live. */
 export function stand(): Pix {
   const m = new Pix(14, 28);
-  m.rect(5, 14, 4, 11, 0x8a5a34); m.rect(5, 14, 1, 11, 0xc98f56); m.rect(2, 24, 10, 3, 0x6e4228);
-  m.soft(1, 10, 12, 5, 0xc23a52); m.rect(2, 10, 10, 1, 0xf07a8c);
-  return m.outlined(INK);
+  m.rect(5, 14, 4, 11, 0xab8659); m.rect(5, 14, 1, 11, 0xd6b588); m.rect(2, 24, 10, 3, 0x8a6d4c);
+  m.soft(1, 10, 12, 5, 0x6c8562); m.rect(2, 10, 10, 1, 0x9db592);
+  return m.outlined(LINE);
 }
 
 /** 46 × 44: a big one that stands on the floor; the discs are drawn live. */
 export function fourTable(): Pix {
-  const m = new Pix(46, 44), c = 0x2f55d4;
-  for (const x of [3, 38]) { m.rect(x, 30, 5, 12, 0xffc53d); m.rect(x - 2, 40, 9, 3, 0xffc53d); }
-  m.soft(1, 1, 44, 36, c); m.rect(3, 1, 40, 1, 0x7fa6ff); m.rect(1, 34, 44, 3, 0x20409f);
-  return m.outlined(INK);
+  const m = new Pix(46, 44), c = 0xd6b588;
+  for (const x of [3, 38]) { m.rect(x, 30, 5, 12, 0xab8659); m.rect(x - 2, 40, 9, 3, 0xab8659); }
+  m.soft(1, 1, 44, 36, c); m.rect(3, 1, 40, 1, 0xebd4ae); m.rect(1, 34, 44, 3, 0xab8659);
+  if (CHRISTMAS) { m.rect(1, 34, 44, 3, 0xa8323a); for (let x = 3; x < 44; x += 6) m.rect(x, 34, 3, 3, 0xfbf1df); }
+  return m.outlined(LINE);
 }
-export const DISCS = [0xf2543d, 0xffc53d];
+export const DISCS = [0xd9623f, 0xf4d68a];
 export function fourLive(m: Pix, x: number, top: number, g: FourGame, one: boolean, t: number) {
   for (let c = 0; c < 7; c++) for (let r = 0; r < 6; r++) {
     const won = int(t * 3) % 2 === 0 && g.line.some((s) => s.c === c && s.r === r), disc = g.stacks[c][r];
-    m.rect(x + 3 + c * 6, top + 3 + (5 - r) * 5, 4, 4, disc === undefined ? 0x16245c : won ? 0xffffff : DISCS[disc]);
+    m.rect(x + 3 + c * 6, top + 3 + (5 - r) * 5, 4, 4, disc === undefined ? 0x5c4a3c : won ? 0xffffff : DISCS[disc]);
   }
   if (one) drawWaiting(m, x + 23, top - 13, 0xff6b66, t);
 }
@@ -133,16 +125,17 @@ export function fourLive(m: Pix, x: number, top: number, g: FourGame, one: boole
 /** 48 × 48: a dartboard on the wall, in a round surround. */
 export function dartboard(): Pix {
   const m = new Pix(48, 48);
-  m.ellipse(24, 24, 23, 23, 0xffc53d); m.ellipse(24, 24, 20, 20, 0x1c1a3a); m.ellipse(24, 24, 17, 17, 0xf2e6c8);
+  m.ellipse(24, 24, 23, 23, 0xebd4ae); m.ellipse(24, 24, 20, 20, 0x4a433d); m.ellipse(24, 24, 17, 17, 0xf2e6c8);
   for (let y = 6; y < 43; y++) for (let x = 6; x < 43; x++) {
     const dx = x - 23.5, dy = y - 23.5, d = Math.hypot(dx, dy);
     if (d > 17) continue;
     const odd = int((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 10) + 0.5) % 2 === 0, ring = d > 15 || (d > 8.5 && d < 10.5);
-    if (ring) m.rect(x, y, 1, 1, odd ? 0xe0404a : 0x3f9c60); else if (odd) m.rect(x, y, 1, 1, 0x3a3440);
+    if (ring) m.rect(x, y, 1, 1, odd ? 0xb5524a : 0x6c8562); else if (odd) m.rect(x, y, 1, 1, 0x3a3440);
   }
-  m.ellipse(24, 24, 3, 3, 0x3f9c60); m.rect(23, 23, 2, 2, 0xe0404a);
+  m.ellipse(24, 24, 3, 3, 0x6c8562); m.rect(23, 23, 2, 2, 0xb5524a);
+  if (CHRISTMAS) for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8; m.ellipse(24 + Math.round(Math.cos(a) * 21), 24 + Math.round(Math.sin(a) * 21), 1, 1, i % 2 === 0 ? 0xa8323a : 0x2f6b47); }
   m.rect(29, 16, 3, 1, 0xffb03a); m.rect(32, 14, 2, 2, 0xffffff);
-  return m.outlined(INK);
+  return m.outlined(LINE);
 }
 
 /** The coin over its stand; `q` is how far a flip has come, 0 to 1. */
@@ -157,6 +150,7 @@ export function drawStandCoin(m: Pix, x: number, top: number, q?: number) {
   if (wide > 2) { m.rect(cx - 1, cy - 2, 1, 4, 0x7f8ba0); m.rect(cx - 2, cy - 3, 2, 1, 0xffffff); }
 }
 
+/** The score, on a little board. */
 export function drawCourtScore(m: Pix, cx: number, y: number, a: number, b: number) {
   const l = `${a}`, r = `${b}`, wide = (l.length + r.length) * 4 + 7, x = cx - int(wide / 2);
   m.soft(x, y, wide, 9, 0x22284a);

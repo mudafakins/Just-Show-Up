@@ -1,29 +1,10 @@
 // The pantry in each room (coffee, water and a rack of snacks on one long counter), and the
 // ice rink that lies on the beach at Christmas.
 
-import { CHRISTMAS, INDOORS, idiv, isIn, left, type P } from "./officePlan";
+import { CHRISTMAS, PANTRY_PARTS, idiv, type P, type Snack } from "./officePlan";
 import { Pix, mix } from "./pix";
 
-/** What's on the rack, from the top shelf down. What someone nibbles travels as their `drink`. */
-export type Snack = "chips" | "cookies" | "popcorn";
-export const SNACKS: Snack[] = ["chips", "cookies", "popcorn"];
 export const SNACK_HINTS: Record<Snack, string> = { chips: "a bag of chips", cookies: "some cookies", popcorn: "some popcorn" };
-
-/** The counter, from a room's left edge, and where its three parts begin. */
-export const PANTRY = { x: 1, y: 178, w: 68, h: 54 }, PANTRY_PARTS = [0, 26, 43, 68];
-function pantryPart(p: P): { room: number; part: number } | undefined {
-  const room = INDOORS.find((n) => isIn({ ...PANTRY, x: left(n) + PANTRY.x }, p));
-  if (room === undefined) return undefined;
-  const x = Math.trunc(p.x) - left(room) - PANTRY.x;
-  return { room, part: x < PANTRY_PARTS[1] ? 0 : x < PANTRY_PARTS[2] ? 1 : 2 };
-}
-const roomOf = (p: P, part: number) => { const at = pantryPart(p); return at?.part === part ? at.room : undefined; };
-export const pantryCoffeeAt = (p: P) => roomOf(p, 0);
-export const pantryWaterAt = (p: P) => roomOf(p, 1);
-export function snackAt(p: P): { room: number; snack: Snack } | undefined {
-  const room = roomOf(p, 2);
-  return room === undefined ? undefined : { room, snack: p.y < 191 ? "chips" : p.y < 201 ? "cookies" : "popcorn" };
-}
 
 const line = 0x3e2a20, gold = 0xe8b84a, cream = 0xfbf1df;
 

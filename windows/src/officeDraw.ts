@@ -2,18 +2,20 @@
 // and the names. The same as the drawing half of the Mac app's Office.swift.
 
 import { ISLAND_THEMES, islandBack, islandFront, islandProps, type Sky, skyAt } from "./island";
-import { atArcade, bobAt, COFFEE, courtPoint, FAN, LAMP, type OfficeStore, PARTY, seated, seedOf, sips, type Walker } from "./office";
-import { BULB_SPOTS, bulbLights, bulbLit, BULBS, drawHat, lyingHat, snowfall, treeLights } from "./officeChristmas";
+import { atArcade, bobAt, COFFEE, FAN, LAMP, type OfficeStore, PARTY, seated, seedOf, sips, type Walker } from "./office";
+import { fire, flame, lights, pools, shelfLights, train, treeLights } from "./officeCabin";
+import { BULB_SPOTS, bulbLights, bulbLit, BULBS, drawHat, lyingHat, snowfall, treeLights as beachTreeLights } from "./officeChristmas";
 import { coin, FLIP_SECONDS } from "./officeCoin";
 import { drawCookie, drawOrnaments, drawSnowed, drawWear, isGift, isHat } from "./officeFestive";
 import { type BallPlace, drawBall, drawCup, drawReaction, drawSpark, glow, hoopAt, lying } from "./officeFun";
-import { drawCourtScore, drawStandCoin, drawWaiting, facingAt, fourLive } from "./officeGames";
-import { atDrinks, boardAt, center, CHRISTMAS, type Facing, FLOOR_END, idiv, IH, ILEFT, INDOORS, ITOP, IW, left, mirrorBallX, OH, OW, type P, ROOM_W } from "./officePlan";
+import { drawStandCoin, facingAt, fourLive, gameSpots } from "./officeGames";
+import { atDrinks, boardAt, center, CHRISTMAS, type Facing, FLOOR_END, HEARTH, idiv, IH, ILEFT, INDOORS, ITOP, IW, left, mirrorBallX, near, OH, OW, type P, PANTRY, ROOM_W, type Snack, SNACKS } from "./officePlan";
+import { drawCrumbs, drawRinkLights, drawSkates } from "./officePantry";
 import { blades, drawScore, lampLight, machine, mirrorBall, playing } from "./officePlay";
-import { CASTLE, drawAlert, drawBite, drawCastle, drawDust, drawPrize, drawRipple, drawRod, drawSplash, FIREPLACE, flames, toasting } from "./officeRelax";
+import { ACT_SPOTS, CASTLE, drawAlert, drawBite, drawCastle, drawDust, drawPrize, drawRipple, drawRod, drawSplash, FIREPLACE, flames, toasting } from "./officeRelax";
 import { type Ball, BH, type Board, BOARD_COLOURS, BW, type Thing } from "./officeShared";
 import { personSprite, STANDING } from "./officeSprites";
-import { CPU, swingAt, ten, tenB, tenBallNow } from "./officeTennis";
+import { CLOSE, drawMatch, isSideB, pong, smallBat, smallTable, swingAt } from "./officeTable";
 import { Pix } from "./pix";
 
 const INK = 0x1a1830, { sin, round, trunc } = Math;
@@ -44,15 +46,16 @@ export function officePicture(o: OfficeStore, t: number, sky: Sky): Pix {
     wallScreen(o, m, room, t);
     mirrorBall(m, mirrorBallX(room), o.isOn(PARTY, room), o.isHovered({ k: "party", n: room }) && o.myRoom === room, t);
   }
+  if (CHRISTMAS) { drawRinkLights(m, t); for (const room of INDOORS) lights(m, room, t); }
   // Furniture, people and balls from back to front.
-  const computer = o.computerPlayer(t);
-  const people = [...[...o.walkers.values()].map((w) => o.staged(w, t)), ...(computer ? [computer] : [])].sort((a, b) => a.position.y - b.position.y || (a.person.id < b.person.id ? -1 : 1));
+  const computer = o.computerPlayer(), close = o.closeUp(), closeGame = close?.k === "game" ? close.game : undefined;
+  const people = [...[...o.walkers.values()].map((w) => o.staged(w, t)), ...(computer ? [computer] : [])].filter((w) => !o.inTheWay(w, o.now())).sort((a, b) => a.position.y - b.position.y || (a.person.id < b.person.id ? -1 : 1));
   const balls = o.balls.slice(1).map((ball) => ({ ball, at: o.ballPlace(ball, t), held: !!o.holderOf(ball) }));
   // A parrot in the air is over everything.
   const flying = o.pets.about.includes("parrot") && o.pets.all.parrot.walking;
   const crowd = [
     // Someone lying down is on top of the bed they're in.
-    ...people.map((w) => ({ y: w.position.y + (o.lies(w) ? 13 : 0), draw: () => { drawWalker(o, m, w, t); racket(o, m, w); } })),
+    ...people.map((w) => ({ y: w.position.y + (o.lies(w) ? 13 : 0), draw: () => { drawWalker(o, m, w, t); if (closeGame !== "tableTennis") bat(o, m, w); } })),
     ...balls.filter((b) => !b.at.moving && !b.held).map((b) => ({ y: b.at.ground.y, draw: () => putBall(o, m, b.ball, b.at, false, t) })),
     ...o.pets.about.filter((k) => k !== "ray" && !(k === "parrot" && flying)).map((k) => ({ y: o.pets.all[k].position.y, draw: () => o.pets.draw(k, m, t) })),
   ].sort((a, b) => a.y - b.y);
@@ -74,10 +77,14 @@ export function officePicture(o: OfficeStore, t: number, sky: Sky): Pix {
       case "music": playing(m, prop.x, prop.top, o.tuneIn(n).tune > 0, t); break;
       case "arcade": machine(m, prop.x, prop.top, o.someoneAtArcade, o.arcadeBest?.score, t); break;
       case "hoop": drawScore(m, prop.x, prop.top, o.hoopScore(n)); break;
-      case "tree": treeLights(m, prop.x, prop.top, t); drawOrnaments(m, prop.x, prop.top, o.ornaments(n)); break;
-      case "net": if (o.myRoom === 3) tennisLive(m, t); break;
+      case "tree": (n === 3 ? beachTreeLights : treeLights)(m, prop.x, prop.top, t); drawOrnaments(m, prop.x, prop.top, o.ornaments(n), n !== 3); break;
+      case "train": train(m, prop.x, prop.top, t); break;
+      case "hearth": fire(m, prop.x, prop.top, t); break;
+      case "shelf": shelfLights(m, prop.x, prop.top, t); break;
+      case "lowTable": flame(m, prop.x + 24, prop.top + 5, t); break;
       case "game":
-        if (prop.use.game === "coin") drawStandCoin(m, prop.x, prop.top, o.myRoom === n && coin.startedAt ? (performance.now() - coin.startedAt) / 1000 / FLIP_SECONDS : undefined);
+        if (prop.use.game === "coin" && closeGame !== "coin") drawStandCoin(m, prop.x, prop.top, o.myRoom === n && coin.startedAt ? (performance.now() - coin.startedAt) / 1000 / FLIP_SECONDS : undefined);
+        if (prop.use.game === "tableTennis" && o.myRoom === 2 && closeGame !== "tableTennis") { if (pong.a && pong.b) m.blit(smallTable(), CLOSE.x, CLOSE.y); drawMatch(m, t); }
         if (prop.use.game === "four") fourLive(m, prop.x, prop.top, o.four, !o.fourSeat(0) !== !o.fourSeat(1), t);
         break;
       case "relax": if (prop.use.act === "fire") flames(m, FIREPLACE.x, FIREPLACE.y - 4, t); else { const c = o.castle(t); drawCastle(m, CASTLE.x, CASTLE.y, c.level, c.falling, t); }
@@ -112,27 +119,24 @@ export function officePicture(o: OfficeStore, t: number, sky: Sky): Pix {
   return m;
 }
 const glows = (lit: Thing, use: Thing) => (lit.k === "seat" ? use.k === "sofa" && idiv(lit.n!, 3) === use.n
-  : lit.k === use.k && lit.act === use.act && lit.game === use.game && lit.game !== "tennis" && (lit.n === use.n || lit.k === "bed" || lit.k === "arcade" || lit.k === "relax"));
+  : lit.k === "snack" ? use.k === "snacks" && lit.n === use.n
+  : lit.k === use.k && lit.act === use.act && lit.game === use.game && (lit.n === use.n || lit.k === "bed" || lit.k === "arcade" || lit.k === "relax"));
 
-/** The match going on in Room 3, on its court: the ball and the score, or a bouncing ball while one waits. */
-function tennisLive(m: Pix, t: number) {
-  const turned = tenB(), yellow = 0xe6ff4d;
-  if (!ten.a || !ten.b) { if (ten.a || ten.b) drawWaiting(m, 280, 278, yellow, t); return; }
-  drawCourtScore(m, 280, 296, turned ? ten.scoreB : ten.scoreA, turned ? ten.scoreA : ten.scoreB);
-  if (ten.phase !== "playing" && ten.phase !== "serving") return;
-  const b = tenBallNow(performance.now()), at = courtPoint(b, turned), shade = courtPoint({ ...b, z: 0 }, turned);
-  m.rect(trunc(shade.x) - 1, trunc(shade.y), 3, 1, 0x0a2030, 0.4);
-  m.rect(trunc(at.x) - 1, trunc(at.y) - 3, 3, 3, yellow);
+/** The bat of someone at the table. */
+function bat(o: OfficeStore, m: Pix, w: Walker) {
+  if (o.plays(w.person.id)) smallBat(m, round(w.position.x), round(w.position.y), w.facing === "up", swingAt(w.person.id));
 }
-const onCourt = (o: OfficeStore, id: string) => { const w = o.walkers.get(id); return w ? !!o.onCourt(w, 0) : id === CPU; };
-/** The racket of someone on the court: at rest, drawn back, hitting, following through. */
-function racket(o: OfficeStore, m: Pix, w: Walker) {
-  if (!onCourt(o, w.person.id)) return;
-  const side = tenB() ? -1 : 1, hx = round(w.position.x) + side * 8, hy = round(w.position.y) - 11, q = swingAt(w.person.id);
-  const [dx, dy] = q === undefined ? [side * 4, -8] : q < 0.3 ? [side * 2, -11] : q < 0.6 ? [side * 10, -1] : [-side * 14, -6], x = hx + dx, y = hy + dy;
-  for (let i = 0; i <= 6; i++) m.rect(hx + idiv(dx * i, 8), hy + idiv(dy * i, 8), 2, 2, 0x8a5a34);
-  m.ellipse(x, y, 5, 5, 0x1c1a3a); m.ellipse(x, y, 4, 4, 0xffc53d); m.ellipse(x, y, 3, 3, 0xe8f4ff);
-  for (const i of [-2, 0, 2]) m.rect(x + i, y - 2, 1, 5, 0x9ab0d0);
+/** Whoever stands at the near end of the table, playing or still waiting, as big as the close-up needs them. */
+let one: Pix | undefined;
+export function nearPlayer(o: OfficeStore, t: number): { pic: Pix; at: P } | undefined {
+  const w = pong.a && pong.b ? o.walkers.get(isSideB() ? pong.b : pong.a) : undefined;
+  const at = w ? o.atTable(w) : [...o.walkers.values()].find((q) => q.person.room === 2 && !o.plays(q.person.id) && near(q.position, gameSpots("tableTennis")[0]) < 2);
+  if (!at) return undefined;
+  const m = (one ??= new Pix(48, 48)), x = round(at.position.x) - 24, y = round(at.position.y) - 42;
+  m.g.clearRect(0, 0, 48, 48);
+  m.origin(-x, -y);
+  drawWalker(o, m, at, t);
+  return { pic: m, at: { x, y } };
 }
 
 function putBall(o: OfficeStore, m: Pix, b: Ball, at: BallPlace, holder: boolean, t: number) {
@@ -142,7 +146,8 @@ function putBall(o: OfficeStore, m: Pix, b: Ball, at: BallPlace, holder: boolean
   drawBall(m, x, middle, at.moving ? trunc(t * 14) : 1);
 }
 
-/** The cup in someone's hand, at their mouth, or still under the tap. */
+const isSnack = (kind: string) => SNACKS.includes(kind as Snack);
+/** The cup or the snack in someone's hand, at their mouth, or still under the tap. */
 function cup(o: OfficeStore, m: Pix, w: Walker, t: number) {
   const e = o.effects.get(w.person.id);
   if (w.person.wear === "cookie" && !w.person.drink && !o.lies(w) && w.facing !== "up") {
@@ -152,13 +157,21 @@ function cup(o: OfficeStore, m: Pix, w: Walker, t: number) {
   if (!e?.drink || o.lies(w)) return;
   const age = t - e.drinkSince, x = round(w.position.x), y = round(w.position.y), kind = e.drink;
   if (age < 1.4 && atDrinks(w.position, w.person.room)) {
-    const tap = kind === COFFEE ? x - 28 : x - 15;
-    m.rect(tap, y - 15, 1, 6, kind === "water" ? 0x7fd0f0 : kind === COFFEE ? 0x6e4228 : 0xfff4e0);
-    drawCup(m, tap - 2, y - 10, kind, t);
+    if (w.person.room === 3) { m.rect(x - 15, y - 15, 1, 6, 0xfff4e0); drawCup(m, x - 17, y - 10, kind, t); }
+    // Under the tap, or just off the shelf
+    else if (isSnack(kind)) drawCup(m, x - 14 + trunc(age * 3), y - 14 - trunc(4 * sin((age / 1.4) * Math.PI)), kind, t);
+    else {
+      const tap = left(w.person.room) + PANTRY.x + (kind === COFFEE ? 10 : 34);
+      m.rect(tap, PANTRY.y + 21, 1, 5, kind === "water" ? 0x7fd0f0 : 0x6e4228);
+      drawCup(m, tap - 3, PANTRY.y + 24, kind, t);
+    }
   } else if (seated(w) && w.atDesk) drawCup(m, sips(age) ? x - 3 : x + 8, sips(age) ? y - 9 : y - 1, kind, t);
   else if (w.facing !== "up") {
     const side = w.facing === "left" ? -1 : 1, low = seated(w) ? 5 : 0, front = w.facing === "down";
-    if (sips(age) && !w.walking) drawCup(m, front ? x - 3 : x + side * 7 - 3, y - 16 + low, kind, t);
+    if (sips(age) && !w.walking) {
+      drawCup(m, front ? x - 3 : x + side * 7 - 3, y - 16 + low, kind, t);
+      if (isSnack(kind)) drawCrumbs(m, x + (front ? 0 : side * 6), y - 9 + low, t);
+    }
     // The other hand from the one that holds the ball.
     else drawCup(m, front ? x - 11 : x + side * 6 - 3, y - 11 + low, kind, t);
   }
@@ -179,6 +192,9 @@ function relaxing(o: OfficeStore, m: Pix, w: Walker, t: number) {
     const lift = p.talking || p.hand || p.muted || p.dnd ? 13 : 0;
     if (item === "bite") drawAlert(m, x, y - 44 - lift - (trunc(t * 8) % 2));
     if (/^got\d+$/.test(item) && age < 3.4) drawPrize(m, x, y - 41 - lift - trunc(4 * Math.min(1, age * 3)), n);
+  } else if (e.act === "skate") {
+    const from = o.walkers.get(p.id)?.position;
+    if (t - e.actSince > 0.6 && from) drawSkates(m, x, y, Math.max(0, ACT_SPOTS.skate.findIndex((s) => near(s, from) < 2)), t);
   } else if (e.act === "castle") { if (item === "build" && age < 0.7) drawDust(m, x + side * 12, y - 4, age); }
   else {
     if (t - e.actSince > 0.55) drawRipple(m, x, y - 12, t);
@@ -198,7 +214,7 @@ function drawWalker(o: OfficeStore, m: Pix, w: Walker, t: number) {
     blink: !!lie || (t + seed) % 3.7 < 0.13, mouthOpen: !lie && !!talking && trunc(t * 7 + seed) % 2 === 0,
   };
   // Someone standing at a game, a tree or the arcade machine looks at it.
-  if (!w.walking && !seated(w) && !onCourt(o, id)) pose.facing = facingAt(w.position, room) ?? (room === 2 && atArcade(w.position) ? "up" : pose.facing);
+  if (!w.walking && !seated(w) && !o.plays(id)) pose.facing = facingAt(w.position, room) ?? (room === 2 && atArcade(w.position) ? "up" : pose.facing);
   let hop = 0;
   const now = o.showing(id, t);
   if (now && !w.walking) {
@@ -282,7 +298,7 @@ function wallScreen(o: OfficeStore, m: Pix, room: number, t: number) {
     if (!s || s.board !== board || s.version !== board.version) small.set(room, (s = { board, version: board.version, pic: smallBoard(board, wide, tall) }));
     return m.blit(s.pic, x, y);
   }
-  m.rect(x, y, wide, tall, 0x2b3350);
+  m.rect(x, y, wide, tall, 0x3d3a3b);
   for (let i = 0; i < wide; i++) {
     const h = idiv(tall * 13, 33) + trunc(4 * sin(t * 0.6 + i * 0.16 + room)), half = idiv(h, 2);
     m.rect(x + i, y + tall - h, 1, h, accent, 0.28); m.rect(x + i, y + tall - half, 1, half, accent, 0.28);
@@ -318,10 +334,42 @@ function spot(g: CanvasRenderingContext2D, x: number, y: number, r: number, flat
   g.restore();
 }
 
-/** Draws the whole office, light and names included, into a W × H area. */
-export function drawOffice(o: OfficeStore, g: CanvasRenderingContext2D, W: number, H: number, t: number, sky = skyNow(t)) {
+/** At Christmas it's always a cosy evening indoors: dim and golden, with pools of warm light. */
+function evening(o: OfficeStore, g: CanvasRenderingContext2D, k: number, n: number, room: [number, number, number, number], t: number) {
+  const light = o.light[n], b = boardAt(n), x = left(n), px = (v: number) => (v + ILEFT) * k, py = (v: number) => (v + ITOP) * k;
+  g.save();
+  // The boards stay as bright as they are, and it's still whatever time it is outside the windows.
+  g.beginPath();
+  g.rect(...room);
+  g.rect(px(b.x), py(b.y), b.w * k, b.h * k);
+  if (n === 1) g.rect(px(x + 21), py(13), 42 * k, 38 * k); else { g.moveTo(px(x + 107), py(43)); g.arc(px(x + 94), py(43), 13 * k, 0, Math.PI * 2); }
+  g.clip("evenodd");
+  g.globalCompositeOperation = "multiply";
+  g.fillStyle = `rgba(219, 168, 128, ${light})`;
+  g.fillRect(...room);
+  g.globalCompositeOperation = "lighter";
+  pools(n, o.isOn(LAMP, n)).forEach((p, i) => {
+    const flicker = 1 + 0.05 * sin(t * 4.3 + i * 2) + 0.03 * sin(t * 9.1 + i);
+    spot(g, px(p.at.x), py(p.at.y), p.reach * k, p.flat, 0xffa845, p.strength * light * flicker);
+  });
+  // The coloured bulbs, soft on the wall under the garland and fainter on the floor
+  for (let i = 0; i < 10; i++) {
+    const c = [0xff3b3b, 0x36d06a, 0xffc53d, 0x4b9bff][i % 4], at = x + 14 + i * 27, glow = 0.75 + 0.25 * sin(t * 1.1 + i * 2.2);
+    spot(g, px(at), py(16), 24 * k, 0.9, c, 0.26 * glow * light);
+    if (i % 2 === n % 2) spot(g, px(at), py(222 - (i % 3) * 52), 42 * k, 0.45, c, 0.1 * glow * light);
+  }
+  g.restore();
+}
+
+/** Draws the whole office, light and names included, into a W × H area, as the camera sees it.
+ *  `again`: only the camera has moved since the last time. */
+export function drawOffice(o: OfficeStore, g: CanvasRenderingContext2D, W: number, H: number, t: number, sky = skyNow(t), again = false) {
+  const camera = o.camera.view(o.now()), zoom = IW / camera.w, stepsBack = o.camera.near(o.now());
+  g.save();
+  g.scale(zoom, zoom);
+  g.translate((-camera.x * W) / IW, (-camera.y * W) / IW);
   g.imageSmoothingEnabled = false;
-  g.drawImage(officePicture(o, t, sky).canvas, 0, 0, W, H);
+  g.drawImage(again && canvas ? canvas.canvas : officePicture(o, t, sky).canvas, 0, 0, W, H);
   const k = W / IW, night = sky.night;
   // The eaves hang over the top of the wall.
   const room = (n: number): [number, number, number, number] => [(left(n) + ILEFT) * k, (ITOP + 5) * k, ROOM_W * k, (FLOOR_END - 5) * k];
@@ -331,10 +379,10 @@ export function drawOffice(o: OfficeStore, g: CanvasRenderingContext2D, W: numbe
   for (const n of INDOORS) g.rect(...room(n));
   g.fillStyle = rgba(sky.tint, sky.tintAmount);
   g.fill("evenodd");
+  if (CHRISTMAS) for (const n of INDOORS) if (o.light[n] > 0) evening(o, g, k, n, room(n), t);
   if (night > 0) {
     for (const n of INDOORS) if (o.light[n] > 0) {
-      g.fillStyle = `rgba(255, 149, 0, ${0.13 * night * o.light[n]})`;
-      g.fillRect(...room(n));
+      if (!CHRISTMAS) { g.fillStyle = `rgba(255, 149, 0, ${0.13 * night * o.light[n]})`; g.fillRect(...room(n)); }
       // Lamplight spilling out of the door
       const x = (center(n) + ILEFT) * k, y = (FLOOR_END + ITOP) * k;
       g.save();
@@ -353,6 +401,13 @@ export function drawOffice(o: OfficeStore, g: CanvasRenderingContext2D, W: numbe
   for (const n of INDOORS) if (o.light[n] < 1) {
     g.fillStyle = `rgba(8, 5, 26, ${(0.5 + 0.15 * night) * (1 - o.light[n])})`;
     g.fillRect(...room(n));
+  }
+  if (CHRISTMAS) { // the fireplace: its glow stays when the lights are off
+    g.save();
+    g.beginPath(); g.rect(...room(2)); g.clip();
+    g.globalCompositeOperation = "lighter";
+    spot(g, (left(2) + HEARTH.x + HEARTH.w / 2 + ILEFT) * k, (90 + ITOP) * k, (76 + 3 * sin(t * 6) + 2 * sin(t * 11)) * k, 0.75, 0xff8c33, 0.42 * Math.max(0.75, night, 1 - o.light[2]));
+    g.restore();
   }
   // Party lights: slow coloured spots wandering over the room.
   for (const n of INDOORS) if (o.party[n] > 0) {
@@ -375,22 +430,31 @@ export function drawOffice(o: OfficeStore, g: CanvasRenderingContext2D, W: numbe
     g.fillStyle = rgba(BULBS[i], 1);
     for (const [x, y] of on) g.fillRect(x * k, y * k, 2 * k, 3 * k);
   }
-  const size = Math.max(8, 6.4 * k), computer = o.computerPlayer(t);
+  g.restore();
+  if (stepsBack > 0) { // the room steps back a little
+    const far = g.createRadialGradient(W / 2, H * 0.47, 0, W / 2, H * 0.47, W * 0.66);
+    far.addColorStop(0.45, "rgba(0, 0, 0, 0)");
+    far.addColorStop(1, `rgba(0, 0, 0, ${0.42 * stepsBack})`);
+    g.fillStyle = far;
+    g.fillRect(0, 0, W, H);
+  }
+  const size = Math.max(8, 6.4 * k), computer = o.computerPlayer();
   g.font = `600 ${size}px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  for (const w of [...o.walkers.values(), ...(computer ? [computer] : [])].sort((a, b) => a.position.y - b.position.y)) {
+  for (const w of [...o.walkers.values(), ...(computer ? [computer] : [])].filter((w) => !o.inTheWay(w, o.now())).sort((a, b) => a.position.y - b.position.y)) {
     const mine = w.person.id === o.me, name = mine ? "You" : w.person.name, wide = g.measureText(name).width + 10, tall = size * 1.2 + 2, at = namePoint(o, w, t);
-    const x = (at.x + ILEFT) * k, y = (at.y + ITOP) * k;
+    const x = (at.x + ILEFT - camera.x) * k * zoom, y = (at.y + ITOP - camera.y) * k * zoom;
     g.fillStyle = mine ? "#fff" : "rgba(0,0,0,0.6)";
     g.beginPath(); g.roundRect(x - wide / 2, y - tall / 2, wide, tall, 4); g.fill();
     g.fillStyle = mine ? "#000" : "#fff";
     g.fillText(name, x, y + size * 0.06);
   }
 }
-/** Where to write someone's name: under their feet, on the desk they're at, or over a swimmer's head. */
+/** Where to write someone's name: under their feet, on the desk they're at, over a swimmer's head, or over whoever is behind the table. */
 function namePoint(o: OfficeStore, walker: Walker, t: number): P {
   const w = o.staged(walker, t), { x, y } = w.position;
   if (inBackRow(w)) return { x, y: y - 35 };
+  if (o.plays(w.person.id) && w.facing === "down") return { x, y: y - 41 };
   return { x, y: o.isSwimming(w.person.id, t) ? y - 37 : y + (seated(w) ? (w.atDesk ? 25 : 12) : 7) };
 }

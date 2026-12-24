@@ -74,6 +74,12 @@ export class Pix {
     m.origin(0, 0);
     return m;
   }
+  /** Every pixel `k` × `k`. */
+  bigger(k: number): Pix {
+    const m = new Pix(this.w * k, this.h * k);
+    m.g.drawImage(this.canvas, 0, 0, m.w, m.h);
+    return m;
+  }
   /** Puts a dark line round everything drawn so far. */
   outlined(c: number): Pix {
     const { w, h } = this, from = this.g.getImageData(0, 0, w, h), out = this.g.getImageData(0, 0, w, h);

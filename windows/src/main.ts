@@ -843,7 +843,7 @@ function sendPeopleToOverlay() {
 
 // ---------------------------------------------------------------- games
 
-// The office window runs the coin and tennis; this window owns the call, so it passes
+// The office window runs the coin and table tennis; this window owns the call, so it passes
 // "games" messages back and forth and says who's who.
 let gamesReady = false;
 const gamesQueue: { text: string; from: string }[] = [];

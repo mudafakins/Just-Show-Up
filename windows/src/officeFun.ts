@@ -2,7 +2,8 @@
 // pictures and quiet sounds, the same as the Mac app's OfficeFun.swift.
 
 import { Pix } from "./pix";
-import { left, type P } from "./officePlan";
+import { drawSnack } from "./officePantry";
+import { left, type P, type Snack, SNACKS } from "./officePlan";
 import type { Ball } from "./officeShared";
 import { personSprite, STANDING } from "./officeSprites";
 import { noise, playBuffer } from "./synth";
@@ -72,6 +73,12 @@ export const officeSounds = {
   /** Off in the self-test. */
   on: true,
   pour: () => make("pour", 0.16, 1.2, (t, _, low) => low * 1.6 * min(1, t * 8) * min(1, (1.2 - t) * 6) * (0.7 + 0.3 * sin(t * 60)) + sin(TAU * (380 + 420 * t) * t) * 0.05),
+  rustle: () => make("rustle", 0.12, 0.5, (t, hiss) => hiss * (0.4 + 0.6 * Math.abs(sin(t * 47) * sin(t * 19))) * min(1, (0.5 - t) * 6) * 0.7),
+  nibble: () => make("nibble", 0.13, 0.7, (t, hiss, low) => (hiss * 0.4 + low) * exp(-(t % 0.23) * 34)),
+  glide: () => make("glide", 0.09, 0.7, (t, hiss, low) => (hiss - low) * 0.5 * sin((PI * t) / 0.7)),
+  bat: () => make("bat", 0.3, 0.12, (t, hiss) => (sin(TAU * 720 * t) * 0.8 + hiss * 0.3) * exp(-60 * t)),
+  table: () => make("table", 0.22, 0.12, (t, hiss) => (sin(TAU * 1250 * t) * 0.8 + hiss * 0.2) * exp(-75 * t)),
+  whoosh: () => make("whoosh", 0.05, 0.12, (t, hiss) => hiss * sin(PI * min(1, t / 0.12))),
   brew: () => make("brew", 0.15, 1.6, (t, hiss, low) => (low * 1.5 * (0.6 + 0.4 * sin(t * 130)) + hiss * 0.12) * min(1, t * 5) * min(1, (1.6 - t) * 4)),
   sip: () => make("sip", 0.14, 0.28, (t, hiss) => hiss * 0.35 * sin((PI * t) / 0.28) * (0.6 + 0.4 * sin(t * 240))),
   bounce: (strength: number) => make(`bounce${int(strength * 10)}`, 0.3 * strength, 0.16, (t, _, low) => sin(TAU * (150 - 300 * t) * t) * exp(-t * 26) + low * exp(-t * 90)),
@@ -128,6 +135,7 @@ export function drawBall(m: Pix, x: number, y: number, turn: number) {
 
 /** A cup with its top left at (x, y). "coffee" is a coconut: what older versions pour on the beach. */
 export function drawCup(m: Pix, x: number, y: number, kind: string, t: number) {
+  if (SNACKS.includes(kind as Snack)) return drawSnack(m, x, y, kind as Snack);
   if (kind === "mug") { // coffee: a red mug, steaming
     m.rect(x, y + 1, 6, 6, INK); m.rect(x + 6, y + 2, 2, 4, INK); m.rect(x + 1, y + 2, 4, 4, 0xe8505b); m.rect(x + 1, y + 2, 4, 1, 0x5a3320); m.rect(x + 6, y + 3, 1, 2, 0xe8505b);
     for (let i = 0; i < 2; i++) {
