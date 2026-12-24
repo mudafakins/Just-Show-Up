@@ -117,7 +117,9 @@ final class OfficeStore: ObservableObject {
     /// Something to tell me for a moment, in place of the hint.
     @Published var note: String?
     @Published var screen: OfficeScreen? {
-        didSet { if case .game(let game, _) = oldValue, screen != oldValue { leaveGame(game) } }
+        didSet {
+            if case .game(let game, _) = oldValue, screen != oldValue { leaveGame(game) }
+        }
     }
     /// The coin and tennis; they travel over the call.
     weak var games: GameStore?
@@ -343,6 +345,8 @@ final class OfficeStore: ObservableObject {
 
     /// A click: walk there, and join the room it's in (the boat means leaving mine).
     func click(_ p: CGPoint) {
+        // A click beside the small pop-up closes it and does what it always does, but doesn't spoil a game.
+        if screen != nil { if isBusyPlaying { return }; screen = nil }
         guard let me = myID(), let w = walkers[me] else { return }
         if let thing = thing(at: p) {
             // Things in a room I'm not in do nothing: they mustn't join its call.
@@ -687,11 +691,11 @@ final class OfficeStore: ObservableObject {
         }
 
         // Furniture, people and balls from back to front.
-        let people = walkers.values.map { staged($0, t) }.sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
+        let people = (walkers.values.map { staged($0, t) } + [computerPlayer(t)].compactMap { $0 }).sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
         let places = balls.map { ballPlace($0, t) }
         var crowd: [(y: Double, draw: () -> Void)] = people.map { w in
             // Someone lying down is on top of the bed they're in.
-            (w.position.y + (lies(w).lying ? 13 : 0), { self.draw(w, m, t) })
+            (w.position.y + (lies(w).lying ? 13 : 0), { self.draw(w, m, t); self.racket(w, m) })
         }
         for (ball, at) in zip(balls, places) where ball.zone > 0 && !at.moving && holder(of: ball) == nil { crowd.append((at.ground.y, { self.draw(ball, at, m, t) })) }
         // A parrot in the air is over everything.
@@ -810,7 +814,7 @@ final class OfficeStore: ObservableObject {
         let seed = Double(OfficeLook.hash(w.person.id) % 1000)
         var pose = OfficeSprites.Pose()
         pose.facing = w.facing.rawValue
-        if !w.isWalking, !w.isSeated, let look = OfficeGame.facing(at: w.position, room: w.person.room) ?? (w.person.room == 2 && Self.isAtArcade(w.position) ? .up : nil) { pose.facing = look.rawValue }
+        if !w.isWalking, !w.isSeated, !isOnCourt(w.person.id), let look = OfficeGame.facing(at: w.position, room: w.person.room) ?? (w.person.room == 2 && Self.isAtArcade(w.position) ? .up : nil) { pose.facing = look.rawValue }
         pose.sitting = w.isSeated
         if w.isWalking { pose.step = [0, 1, 0, 2][Int(w.walked / 6) % 4] }
         pose.blink = (t + seed).truncatingRemainder(dividingBy: 3.7) < 0.13
@@ -845,6 +849,13 @@ final class OfficeStore: ObservableObject {
         if !w.isSeated { m.ellipse(x, y, 7, 2, 0x0a0820, 0.35) }
         m.blit(OfficeSprites.person(OfficeLook(id: w.person.id, shirt: w.person.shirt), pose), x - 11, y - 30 + bob)
         dress(w, m, x - 11, y - 30 + bob, facing: pose.facing, t)
+    }
+
+    private func isOnCourt(_ id: UUID) -> Bool { walkers[id].map { onCourt($0, 0) != nil } ?? (id == Court.computer) }
+    private func racket(_ w: Walker, _ m: Pixmap) {
+        guard isOnCourt(w.person.id), let g = games?.tennis else { return }
+        let q = g.swingStart(w.person.id).map { Date().timeIntervalSince($0) / Court.swingTime }.flatMap { $0 >= 0 && $0 < 1 ? $0 : nil }
+        OfficeGameArt.racket(m, Int(w.position.x.rounded()), Int(w.position.y.rounded()), side: g.viewFromB ? -1 : 1, swing: q)
     }
 
     /// The hat or gift someone has on, and any snow that hit them.
@@ -976,14 +987,10 @@ final class OfficeWindow {
             // Arrow keys or WASD walk me around.
             NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak office] event in
                 guard let office, event.window === w else { return event }
-                if let screen = office.screen {
+                if office.screen != nil {
+                    guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
                     let down = event.type == .keyDown
-                    if event.keyCode == 53 { if down { office.screen = nil }; return nil }
-                    if screen == .arcade, [49, 126, 13].contains(event.keyCode), event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                        if !down { office.play.run.release() } else if !event.isARepeat { office.arcadePress() }
-                        return nil
-                    }
-                    return event
+                    return office.popupKey(event.keyCode, down: down, again: down && event.isARepeat, walk: Self.direction(event.keyCode)) ? nil : event
                 }
                 guard let direction = Self.direction(event.keyCode) else { return event }
                 let down = event.type == .keyDown
@@ -1099,15 +1106,15 @@ struct OfficeView: View {
         let o = CGPoint(x: IslandScenery.left, y: IslandScenery.top), x = p.x / scale - o.x, y = p.y / scale - o.y
         // The island's roof, sky and the sea beside the house are only scenery.
         if y < 0 || (y < Double(OfficePlan.floorEnd) && (x < 0 || x >= Double(OfficePlan.width))) { return nil }
-        return CGPoint(x: min(Double(OfficePlan.width) - 1, max(0, p.x / scale - o.x)), y: min(Double(OfficePlan.height) - 1, max(0, p.y / scale - o.y)))
+        return CGPoint(x: min(Double(OfficePlan.width) - 1, max(0, x)), y: min(Double(OfficePlan.height) - 1, max(0, y)))
     }
 
     private var caption: String {
         let mine = office.myID().flatMap { office.walkers[$0]?.person.room } ?? 0
         if let note = office.note { return note }
         switch office.screen {
-        case .board: return "Drag to draw · a small copy hangs on the wall · Esc closes"
-        case .game(let game, _): return game == .coin ? "Space flips the coin · Esc closes" : game == .darts ? "Click to throw · Esc closes" : office.isPlayingGame ? "Esc leaves the game" : "Esc closes"
+        case .board: return "Drag to draw · Esc closes"
+        case .game(let game, _): return game == .coin ? "Click the coin or press space to flip · Esc closes" : game == .darts ? "Your aim sways: click to throw · Esc closes" : office.isPlayingGame ? "Esc leaves the game" : "Esc closes"
         case .arcade: return "Space or click to jump, hold to go higher · Esc closes"
         case nil: break
         }
@@ -1220,7 +1227,8 @@ struct OfficeView: View {
             }
         }
         let me = office.myID()
-        for w in office.walkers.values.sorted(by: { $0.position.y < $1.position.y }) {
+        let everyone = Array(office.walkers.values) + [office.computerPlayer(now.timeIntervalSinceReferenceDate)].compactMap { $0 }
+        for w in everyone.sorted(by: { $0.position.y < $1.position.y }) {
             let mine = w.person.id == me
             let name = canvas.resolve(
                 Text(mine ? "You" : w.person.name)

@@ -216,7 +216,7 @@ enum OfficePlan {
         let x1 = left(1), x2 = left(2)
         b += [Block(x: x1 + table.x, y: table.y, w: table.w, h: 52), Block(x: x1 + 20, y: 72, w: 52, h: 24), Block(x: x1 + 138, y: 72, w: 96, h: 26)]
         b += (couches + [lowTable]).map { Block(x: x2 + $0.x, y: $0.y, w: $0.w, h: $0.h) }
-        b.append(Block(x: x2 + 82, y: 72, w: 24, h: 25))
+        b.append(Block(x: x2 + 74, y: 72, w: 40, h: 25))
         // The beach
         b += sofas.map { Block(x: $0.0 - 3, y: $0.1 + 4, w: sofaWidth + 6, h: 17) }
         b += [Block(x: 4, y: 256, w: 44, h: 28), Block(x: 0, y: 0, w: 1, h: height), Block(x: width - 1, y: 0, w: 1, h: height)]

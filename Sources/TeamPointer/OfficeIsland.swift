@@ -275,7 +275,7 @@ enum IslandScenery {
         all.append(Prop(picture: OfficeGameArt.stand, x: x1 + 61, top: front - 28, y: front - 1, use: .game(.coin, 1)))
         // Room 2
         all.append(Prop(picture: OfficeGameArt.darts, x: x2 + 20, top: 9, y: 73, use: .game(.darts, 2)))
-        all.append(Prop(picture: OfficePlayArt.arcade, x: x2 + 82, top: 60, y: 98, use: .arcade))
+        all.append(Prop(picture: OfficePlayArt.arcade, x: x2 + 74, top: 58, y: 98, use: .arcade))
         for (i, s) in OfficePlan.couches.enumerated() {
             all.append(Prop(picture: couch(i == 1), x: x2 + s.x - 1, top: s.y - 14, y: s.y + 4))
             all.append(Prop(picture: couchArm, x: x2 + s.x - 1, top: s.y + 49, y: s.y + 61))
@@ -293,7 +293,7 @@ enum IslandScenery {
         for s in OfficeActivity.fire.spots { all.append(Prop(picture: OfficeRelaxArt.log, x: Int(s.x) - 9, top: Int(s.y) - 1, y: Int(s.y))) }
         all.append(Prop(picture: Pixmap(1, 1), x: Int(castle.x) - 1, top: Int(castle.y) - 2, y: Int(castle.y) + 1, use: .relax(.castle)))
         all.append(Prop(picture: OfficePlayArt.boombox, x: 350, top: 294, y: 330, use: .music(3)))
-        all.append(Prop(picture: OfficeGameArt.net, x: 224, top: 293, y: 308, use: .net))
+        all.append(Prop(picture: OfficeGameArt.net, x: 224, top: 298, y: 309, use: .net))
         all.append(Prop(picture: OfficeChristmas.capped(signpost, 1), x: 350, top: 262, y: 297))
         all.append(Prop(picture: hammock, x: 506, top: 262, y: 300, use: .bed))
         if OfficeChristmas.isOn {

@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // The games in the office's rooms. Room 1 has a coin on a stand, Room 2 four in a row
-// (OfficeFour.swift) and darts (OfficeDarts.swift), and Room 3 a tennis court in the snow: click one, walk there, and the game opens over
-// the office. Coin and tennis themselves (Games.swift, Tennis.swift) still travel over the
+// (OfficeFour.swift) and darts (OfficeDarts.swift), and Room 3 a tennis court in the snow: click one, walk there, and
+// it opens in a small pop-up beside it (OfficePopup.swift). Coin and tennis themselves (Games.swift, Tennis.swift) still travel over the
 // call, so everyone in the room can play or watch, older versions included.
 
 enum OfficeGame: String, CaseIterable, Hashable {
@@ -20,11 +20,11 @@ enum OfficeGame: String, CaseIterable, Hashable {
         }
     }
 
-    /// Where people stand: the two players' ends first, then room to watch. From the room's left edge.
+    /// Where people stand: the players first, then room to watch. From the room's left edge.
     private var places: [(x: Double, y: Double)] {
         switch self {
         case .coin: [(82, 230), (54, 230)]
-        case .tennis: [(280, 362), (280, 266), (206, 290), (206, 310)]
+        case .tennis: [(280, 362), (206, 290), (206, 310), (206, 330)]
         case .four: [(58, 230), (118, 230), (78, 210), (98, 210)]
         case .darts: [(42, 110), (58, 110)]
         }
@@ -50,7 +50,7 @@ enum OfficeGame: String, CaseIterable, Hashable {
                 switch game {
                 case .darts: return .up
                 case .coin: return i == 0 ? .left : .right
-                case .tennis: return [.up, .down, .right, .right][i]
+                case .tennis: return [.up, .right, .right, .right][i]
                 case .four: return [.right, .left, .down, .down][i]
                 }
             }
@@ -95,56 +95,23 @@ extension OfficeStore {
         }
     }
 
-    /// A teammate flipped the coin: show it, unless I'm in the middle of something else.
+    /// A teammate flipped the coin: in Room 1 the small pop-up shows it to everyone.
+    /// Busy with something else, or in another room, I'm told how it landed.
     func showFlip(by name: String, heads: Bool) {
-        let room = max(1, myRoom)
-        switch screen {
-        case nil:
-            screen = .game(.coin, room)
+        if myRoom == 1, screen == .game(.coin, 1) { return }
+        if myRoom == 1, screen == nil {
+            screen = .game(.coin, 1)
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(GameStore.flipDuration + 4))
                 // It opened by itself, so it closes by itself; not if I've flipped since.
-                if screen == .game(.coin, room), games?.flipBy != "You", games?.flipLanded == true { screen = nil }
+                if screen == .game(.coin, 1), games?.flipBy != "You", games?.flipLanded == true { screen = nil }
             }
-        case .game(.coin, _): break
-        default:
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(GameStore.flipDuration))
-                say("\(name) flipped: \(heads ? "Heads" : "Tails")")
-            }
+            return
         }
-    }
-}
-
-// MARK: - The game, over the office
-
-struct OfficeGameView: View {
-    let game: OfficeGame
-    @EnvironmentObject private var office: OfficeStore
-    @EnvironmentObject private var games: GameStore
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(game.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                Spacer()
-                Button { office.screen = nil } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.14))).contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(office.isPlayingGame ? "Leave the game (Esc)" : "Close (Esc)")
-                .accessibilityLabel("Close")
-            }
-            switch game {
-            case .coin: CoinView().frame(width: 420, height: 440)
-            case .tennis: TennisView().environmentObject(games.tennis)
-            case .four: OfficeFourView()
-            case .darts: OfficeDartsView()
-            }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(GameStore.flipDuration))
+            say("\(name) flipped: \(heads ? "Heads" : "Tails")")
         }
-        .frame(maxWidth: game == .tennis ? .infinity : game == .coin ? 440 : 480)
-        .padding(14)
     }
 }
 
@@ -154,12 +121,12 @@ struct OfficeGameView: View {
 enum OfficeGameArt {
     private static let ink = 0x2a1a24
 
-    /// Across the court in the snow: 112 × 16.
+    /// Across the court in the snow: 112 × 11.
     static let net: Pixmap = {
-        let m = Pixmap(112, 16)
-        for y in 3 ..< 13 { for x in 3 ..< 109 where (x + y) % 2 == 0 { m.rect(x, y, 1, 1, 0xf4f8ff) } }
-        m.rect(3, 2, 106, 2, 0xffffff); m.rect(55, 3, 2, 11, 0xffffff)
-        for x in [0, 108] { m.rect(x, 0, 4, 16, ink); m.rect(x + 1, 1, 2, 14, 0xffc53d) }
+        let m = Pixmap(112, 11)
+        for y in 3 ..< 9 { for x in 3 ..< 109 where (x + y) % 2 == 0 { m.rect(x, y, 1, 1, 0xf4f8ff) } }
+        m.rect(3, 2, 106, 2, 0xffffff); m.rect(55, 3, 2, 7, 0xffffff)
+        for x in [0, 108] { m.rect(x, 0, 4, 11, ink); m.rect(x + 1, 1, 2, 9, 0xffc53d) }
         return m
     }()
 
@@ -181,7 +148,7 @@ enum OfficeGameArt {
     static func fourLive(_ m: Pixmap, _ x: Int, _ top: Int, _ g: FourGame, waiting one: Bool, _ t: Double) {
         for c in 0 ..< FourGame.columns { for r in 0 ..< FourGame.rows {
             let won = g.line.contains { $0.c == c && $0.r == r } && Int(t * 3) % 2 == 0
-            m.rect(x + 3 + c * 6, top + 3 + (FourGame.rows - 1 - r) * 5, 4, 4, r < g.stacks[c].count ? (won ? 0xffffff : g.stacks[c][r] == 0 ? 0xf2543d : 0xffc53d) : 0x16245c)
+            m.rect(x + 3 + c * 6, top + 3 + (FourGame.rows - 1 - r) * 5, 4, 4, r < g.stacks[c].count ? (won ? 0xffffff : g.stacks[c][r] == 0 ? discs[0] : discs[1]) : 0x16245c)
         } }
         if one { waiting(m, x + 23, top - 13, 0xff6b66, t) }
     }
@@ -218,10 +185,10 @@ enum OfficeGameArt {
     /// The match going on in Room 3, on its court: the ball and the score, or a bouncing ball while one waits.
     static func tennisLive(_ m: Pixmap, _ g: TennisGame, _ t: Double) {
         if g.a != nil, g.b != nil {
-            score(m, 280, 280, g.scoreA, g.scoreB)
+            score(m, 280, 296, g.viewFromB ? g.scoreB : g.scoreA, g.viewFromB ? g.scoreA : g.scoreB)
             if g.phase == .playing || g.phase == .serving {
-                let along = min(1.1, max(-0.1, g.ball.y / Court.length)), y = 356 - along * 84, x = 280 + g.ball.x * 2 * (42 + (y - 272) * 0.23)
-                m.rect(Int(x) - 1, Int(y), 3, 1, 0x0a2030, 0.4); m.rect(Int(x) - 1, Int(y - g.ball.z * 22) - 3, 3, 3, 0xe6ff4d)
+                let b = g.ballNow(Date()), at = OfficeCourt.point(b, flipped: g.viewFromB), shade = OfficeCourt.point(CourtPoint(x: b.x, y: b.y, z: 0), flipped: g.viewFromB)
+                m.rect(Int(shade.x) - 1, Int(shade.y), 3, 1, 0x0a2030, 0.4); m.rect(Int(at.x) - 1, Int(at.y) - 3, 3, 3, 0xe6ff4d)
             }
         } else if g.a != nil || g.b != nil { waiting(m, 280, 278, 0xe6ff4d, t) }
     }

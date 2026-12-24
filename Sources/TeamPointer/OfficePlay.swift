@@ -269,7 +269,7 @@ extension OfficeStore {
         for room in OfficePlan.indoors {
             let x = OfficePlan.left(room), board = OfficePlan.board(room)
             if room == 1, on(x + 76, 37, 28, 32) { return .hoop(1) }
-            if room == 2, on(x + 82, 58, 24, 40) { return .arcade }
+            if room == 2, on(x + 74, 57, 40, 41) { return .arcade }
             if on(x, 50, 15, 45) { return .lamp(room) }
             if on(x + 255, 50, 18, 45) { return .fan(room) }
             if on(OfficePlan.mirrorBall(room) - 6, 0, 12, 36) { return .party(room) }
@@ -285,7 +285,7 @@ extension OfficeStore {
         case .lamp(let r): "Click to turn the lights \(isOn(.lamp, r) ? "off" : "on") for everyone here"
         case .party(let r): isOn(.party, r) ? "Click to stop the party lights" : "Click for party lights"
         case .fan(let r): "Click to turn the fan \(isOn(.fan, r) ? "off" : "on")"
-        case .board: "Click to open the whiteboard"
+        case .board: "Click to draw on the board"
         case .music(let z): tune(in: z).tune == 0 ? "Click to put some music on" : "Playing “\(OfficeTune.all[tune(in: z).tune - 1].name)” · click to change it"
         case .relax(let act): act.hint
         case .game(let game, _): gameHint(game)
@@ -436,19 +436,22 @@ enum OfficePlayArt {
         OfficeFunArt.notes(m, x + 13, top - 4, t)
     }
 
-    static let arcade = made(24, 39) { m in
-        m.rect(2, 2, 20, 35, 0x9a6238); m.rect(2, 2, 20, 8, 0xf2c14e); m.rect(3, 3, 18, 6, 0x22284a)
-        m.rect(4, 11, 16, 11, 0x15182f); m.rect(2, 23, 20, 4, 0x3fa0c8); m.rect(5, 22, 2, 3, 0xe8505b); m.rect(13, 24, 2, 1, 0x7fe0c0); m.rect(16, 24, 2, 1, 0xf2c14e); m.rect(8, 30, 8, 4, 0x5f3722)
+    /// 40 × 40.
+    static let arcade = made(40, 40) { m in
+        m.rect(1, 1, 38, 38, 0x5b35b5); m.rect(1, 1, 2, 38, 0x8f6be0); m.rect(1, 1, 38, 7, 0xffc53d); m.rect(2, 2, 36, 5, 0x1c1a3a)
+        m.rect(2, 8, 36, 21, 0x1c1a3a); m.rect(1, 29, 38, 5, 0xf2543d); m.rect(1, 29, 38, 1, 0xff9a80)
+        m.rect(8, 27, 2, 4, 0xe8eefc); m.rect(7, 26, 4, 3, 0x2f55d4); m.rect(25, 31, 3, 2, 0x7fe0c0); m.rect(30, 31, 3, 2, 0xffc53d)
+        m.rect(15, 35, 10, 3, 0x3a2080); m.rect(19, 36, 2, 1, 0xffc53d)
     }
     /// The machine's little picture, running while someone plays, and the best score on top.
     static func machine(_ m: Pixmap, _ x: Int, _ top: Int, busy: Bool, best: Int?, _ t: Double) {
-        let at = busy ? t * 14 : 0
-        m.rect(x + 4, top + 11, 16, 11, 0x1c2250)
-        for i in 0 ..< 3 { let k = (i * 9 + 27 - Int(at) % 27) % 27 - 5; for q in 0 ..< 6 where k + q >= 0 && k + q < 16 { m.rect(x + 4 + k + q, top + 19 - i % 2, 1, 3 + i % 2, 0x7fe0c0) } }
-        m.rect(x + 8, top + 15 - (busy ? Int(3 * abs(sin(t * 4))) : 0), 2, 3, 0xff8fab)
+        let at = busy ? t * 14 : 0, sx = x + 3, sy = top + 9
+        m.rect(sx, sy, 34, 19, 0x2a2f6a); m.rect(sx, sy, 34, 8, 0x1c2250); m.ellipse(sx + 27, sy + 4, 2, 2, 0xfff2c8)
+        for i in 0 ..< 4 { let k = (i * 12 + 48 - Int(at) % 48) % 48 - 9; for q in 0 ..< 9 where k + q >= 0 && k + q < 34 { m.rect(sx + k + q, sy + 14 - i % 2, 1, 5 + i % 2, [0x7fe0c0, 0xff8fae][i % 2]) } }
+        m.rect(sx + 9, sy + 9 - (busy ? Int(4 * abs(sin(t * 4))) : 0), 3, 4, 0xffc53d)
         let s = best.map { "\(min(9999, $0))" } ?? ""
-        if s.isEmpty { for i in 0 ..< 4 { m.rect(x + 5 + i * 4, top + 5, 2, 2, Int(t * 2) % 4 == i ? 0xff5c8a : 0x4a5490) } }
-        else { m.text(s, x + 12 - (s.count * 4 - 1) / 2, top + 3, 0xffd84d) }
+        if s.isEmpty { for i in 0 ..< 6 { m.rect(x + 6 + i * 5, top + 4, 2, 2, Int(t * 2) % 6 == i ? 0xff5c8a : 0x4a5490) } }
+        else { m.text(s, x + 20 - (s.count * 4 - 1) / 2, top + 2, 0xffd84d) }
     }
 
     static func score(_ m: Pixmap, _ x: Int, _ top: Int, _ points: Int) {

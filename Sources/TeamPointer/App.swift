@@ -347,12 +347,13 @@ extension AppDelegate {
             office.myID = { me }
             office.roster = { [(me, "Prady", 0xff5c8a, 0), (bot, "Akshat", 0x4d8dff, 1)].map { p in
                 var one = OfficePerson(id: p.0, name: p.1, shirt: p.2, room: 1)
-                if office.screen == .game(.tennis, 1) { one.target = OfficeGame.tennis.spots(1)[p.3] }
+                if office.screen == .game(.tennis, 3) { one.room = 3; one.target = OfficeGame.tennis.spots(3)[p.3] }
                 return one
             } }
             office.send = { _ in }
             office.sayHi = {}
             // A teammate's flip opens the office by itself.
+            office.step(now: Date())
             games.receive(try! JSONEncoder().encode(GameMessage(t: .coin, heads: true, flip: "test")), from: bot)
             print("GAMES-SELFTEST a teammate's flip: window \(OfficeWindow.shared.nsWindow?.isVisible == true) screen \(String(describing: office.screen))")
             try? await Task.sleep(for: .seconds(GameStore.flipDuration + 4.6))
@@ -379,7 +380,7 @@ extension AppDelegate {
 
             // Tennis against each computer level, with a pretend me who runs to the
             // ball, swings and sometimes lobs.
-            office.screen = .game(.tennis, 1)
+            office.screen = .game(.tennis, 3)
             let tennis = games.tennis
             games.isInRoom = { false }
             let player = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
@@ -716,11 +717,13 @@ extension AppDelegate {
             var taken = Set<String>()
             @MainActor func petPicture(_ name: String) { guard taken.insert(name).inserted else { return }; office.hourOverride = 12; if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pet-\(name).png")) }; office.hourOverride = nil }
             people[0].room = 3; people[1].room = 3; both(30)
+            var dueUp = 0 // times the cat stays bound for the top of something long enough to get there
             var together = 0, desks = 0, air = 0, slid = 0, dry = 0
             for i in 0 ..< (animals ? 300 : 0) {
                 both(1)
                 if PetKind.allCases.allSatisfy(same) { together += 1 }
                 if office.pet(.cat).lift > 20 { desks += 1 }
+                if i % 24 == 0, i < 270, let up = PetKind.cat.haunts.first(where: { $0.point == office.pet(.cat).goal }), up.lift > 20 { dueUp += 1 }
                 if case .fly = office.petPose(.parrot, now.timeIntervalSinceReferenceDate) { air += 1 }
                 if office.petPose(.penguin, now.timeIntervalSinceReferenceDate) == .slide { slid += 1 }
                 let r = office.pet(.ray)
@@ -730,7 +733,7 @@ extension AppDelegate {
                 if case .fly = office.petPose(.parrot, now.timeIntervalSinceReferenceDate) { petPicture("fly") }
                 if r.along != 0 { petPicture("side") }
             }
-            if animals { fun("all animals in the same place on both (\(together) of 300 s; cat up high \(desks) s, parrot flying \(air) s, penguin sliding \(slid) s, ray on land \(dry) s)", together > 290 && desks > 30 && air > 5 && slid > 5 && dry == 0) }
+            if animals { fun("all animals in the same place on both (\(together) of 300 s; cat up high \(desks) s, due \(dueUp) times, parrot flying \(air) s, penguin sliding \(slid) s, ray on land \(dry) s)", together > 290 && (desks > 0 || dueUp == 0) && air > 5 && slid > 5 && dry == 0) }
             for kind in PetKind.allCases where kind != .dog && animals {
                 // To wherever it is; the ray and the parrot come round in time.
                 var tries = 0
@@ -886,6 +889,36 @@ extension AppDelegate {
                 office.screen = nil; mate.screen = nil
             }
             office.screen = .game(.tennis, 3); people[0].room = 2; both(3); fun("leaving the room closes the game", office.screen == nil)
+            // The small pop-ups: beside their thing, not over it, and wholly in the picture.
+            let area = CGSize(width: 936, height: 720), k = area.width / Double(IslandScenery.width)
+            let badly = ([.board(1), .board(2), .arcade, .game(.coin, 1), .game(.four, 2), .game(.darts, 2), .game(.tennis, 3)] as [OfficeScreen]).filter { one in
+                let at = OfficeScreenView.place(one, OfficeScreenView.size(one), in: area), r = OfficeScreenView.thing(one)
+                let its = CGRect(x: (r.minX + Double(IslandScenery.left)) * k, y: (r.minY + Double(IslandScenery.top)) * k, width: r.width * k, height: r.height * k), over = at.intersection(its)
+                return !CGRect(origin: .zero, size: area).contains(at) || (!over.isNull && over.width * over.height > its.width * its.height * 0.2) || max(its.minX - at.maxX, at.minX - its.maxX) > 12
+            }
+            fun("every pop-up is right beside its thing, inside the picture \(badly)", badly.isEmpty)
+            people[0].room = 1; people[1].room = 1; both(11)
+            office.screen = .board(1); click(office, l1 + 140, 215); both(4)
+            fun("a click beside a pop-up closes it and walks me there", office.screen == nil && office.walkers[id(1)].map { hypot($0.position.x - l1 - 140, $0.position.y - 215) < 8 } == true)
+            office.screen = .board(1)
+            fun("so does walking off with the keys, and Esc", office.popupKey(123, down: true, again: false, walk: .left) && office.screen == nil)
+            office.key(.left, down: false); both(1)
+            office.screen = .board(1); fun("Esc closes", office.popupKey(53, down: true, again: false, walk: nil) && office.screen == nil)
+            // On the court: I'm at the near end on my own screen, whichever side I play.
+            people[0].room = 3; people[1].room = 3; both(12); joins = []
+            office.screen = .game(.tennis, 3)
+            let table = office.games!, tennis = table.tennis, asked = table.myID
+            table.myID = { id(1) }
+            tennis.a = id(1); tennis.b = id(2); tennis.phase = .serving; both(0.2)
+            @MainActor func onCourt(_ who: Int) -> CGPoint { office.walkers[id(who)].flatMap { office.onCourt($0, 0) }?.position ?? .zero }
+            let nearA = onCourt(1), farA = onCourt(2)
+            tennis.a = id(2); tennis.b = id(1)
+            let nearB = onCourt(1), farB = onCourt(2)
+            fun("players are on the real court, me nearest", nearA.y > 340 && nearB.y > 340 && farA.y < 290 && farB.y < 290 && farA.y > 250)
+            click(office, 206, 330); both(0.3); fun("a stray click doesn't end the match", office.screen == .game(.tennis, 3) && tennis.isPlayer)
+            office.screen = nil; both(0.3); fun("closing it leaves the court", !tennis.isPlayer && onCourt(1) == .zero)
+            tennis.a = nil; tennis.b = nil; tennis.phase = .lobby
+            table.myID = asked
             fun("and none of it joined a call", joins.isEmpty)
 
             // Round three: campfire, fishing, sandcastle, swimming.

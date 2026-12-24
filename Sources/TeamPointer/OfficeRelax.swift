@@ -214,6 +214,7 @@ extension OfficeStore {
 
     /// Someone as they should be drawn: in the water, on the jetty, on a log.
     func staged(_ w: Walker, _ t: Double) -> Walker {
+        if let playing = onCourt(w, t) { return playing }
         guard w.person.room == 0, w.isSeated else { return posed(w, t) }
         // In the boat, up and down with it.
         var out = w
