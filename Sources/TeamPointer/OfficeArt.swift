@@ -143,6 +143,8 @@ enum OfficePlan {
     static let couches = [Block(x: 48, y: 126, w: 30, h: 60), Block(x: 194, y: 126, w: 30, h: 60)]
     static let lowTable = Block(x: 112, y: 152, w: 48, h: 20)
     static let poufs = [118, 154]
+    /// At Christmas a fireplace stands under Room 2's board.
+    static let hearth = Block(x: 161, y: 72, w: 64, h: 26)
     /// The rows of deck chairs on the beach.
     static let sofas = [(60, 318), (434, 276)]
     static let sofaWidth = 66
@@ -217,6 +219,7 @@ enum OfficePlan {
         b += [Block(x: x1 + table.x, y: table.y, w: table.w, h: 52), Block(x: x1 + 20, y: 72, w: 52, h: 24), Block(x: x1 + 138, y: 72, w: 96, h: 26), Block(x: x1 + 238, y: 72, w: 14, h: 25)]
         b += (couches + [lowTable]).map { Block(x: x2 + $0.x, y: $0.y, w: $0.w, h: $0.h) }
         b.append(Block(x: x2 + 74, y: 72, w: 40, h: 25))
+        if OfficeChristmas.isOn { b.append(Block(x: x2 + hearth.x, y: hearth.y, w: hearth.w, h: hearth.h)) }
         // The beach
         b += sofas.map { Block(x: $0.0 - 3, y: $0.1 + 4, w: sofaWidth + 6, h: 17) }
         b += [Block(x: 4, y: 256, w: 44, h: 28), Block(x: 0, y: 0, w: 1, h: height), Block(x: width - 1, y: 0, w: 1, h: height)]

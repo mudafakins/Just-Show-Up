@@ -687,6 +687,7 @@ final class OfficeStore: ObservableObject {
         IslandScenery.beachAnimals(m, t)
         for room in OfficePlan.indoors {
             wallScreen(m, room, t)
+            if OfficeChristmas.isOn { OfficeCabin.lights(m, room, t) }
             OfficePlayArt.mirrorBall(m, OfficePlan.mirrorBall(room), on: isOn(.party, room), lit: hoveredThing == .party(room) && myRoom == room, t)
         }
 
@@ -737,8 +738,12 @@ final class OfficeStore: ObservableObject {
             case .game(.coin, let room): OfficeGameArt.coin(m, prop.x, prop.top, room == myRoom ? games : nil, now)
             case .net: if myRoom == 3, let games { OfficeGameArt.tennisLive(m, games.tennis, t) }
             case .tree(let room):
-                OfficeChristmas.treeLights(m, prop.x, prop.top, t)
-                OfficeFestiveArt.ornaments(m, prop.x, prop.top, ornaments(room))
+                if room == 3 { OfficeChristmas.treeLights(m, prop.x, prop.top, t) } else { OfficeCabin.treeLights(m, prop.x, prop.top, t) }
+                OfficeFestiveArt.ornaments(m, prop.x, prop.top, ornaments(room), big: room != 3)
+            case .train: OfficeCabin.train(m, prop.x, prop.top, t)
+            case .hearth: OfficeCabin.fire(m, prop.x, prop.top, t)
+            case .shelf: OfficeCabin.shelfLights(m, prop.x, prop.top, t)
+            case .lowTable: OfficeCabin.flame(m, prop.x + 24, prop.top + 5, t)
             case .game(.four, _): OfficeGameArt.fourLive(m, prop.x, prop.top, four, waiting: (fourSeat(0) == nil) != (fourSeat(1) == nil), t)
             default: break
             }
@@ -1199,6 +1204,14 @@ struct OfficeView: View {
         // Nobody in a room: lights off.
         for n in OfficePlan.indoors where office.light[n] < 1 {
             canvas.fill(Path(room(n)), with: .color(Color(red: 0.03, green: 0.02, blue: 0.1).opacity((0.5 + 0.15 * night) * (1 - office.light[n]))))
+        }
+        if OfficeChristmas.isOn { // the fireplace: its glow stays when the lights are off
+            let f = OfficePlan.hearth, t = now.timeIntervalSinceReferenceDate, dark = max(0.3, night, 1 - office.light[2])
+            let c = CGPoint(x: (Double(OfficePlan.left(2) + f.x + f.w / 2) + o.x) * scale, y: (90 + o.y) * scale)
+            var light = canvas
+            light.blendMode = .plusLighter
+            light.clip(to: Path(room(2)))
+            Self.spot(light, at: c, (76 + 3 * sin(t * 6) + 2 * sin(t * 11)) * scale, flat: 0.75, Color(red: 1, green: 0.55, blue: 0.2).opacity(0.42 * dark))
         }
         // Party lights: slow coloured spots wandering over the room.
         for n in OfficePlan.indoors where office.play.party[n] > 0 {

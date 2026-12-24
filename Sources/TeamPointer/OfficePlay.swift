@@ -381,6 +381,7 @@ enum OfficePlayArt {
             let half = Int(13 * (1 - Double(dy * dy) / 144).squareRoot()), from = max(x, x + 7 - half)
             m.rect(from, top + 8 + dy, x + 7 + half - from, 1, 0xffe08a, 0.22)
         }
+        if OfficeChristmas.isOn { return OfficeCabin.lampLight(m, x, top) }
         m.ellipse(x + 7, top + 8, 5, 6, 0xffe2a0); for y in [5, 8, 11] { m.rect(x + 2, top + y, 10, 1, 0xf0c474) }; m.rect(x + 5, top + 6, 4, 5, 0xfff6d8)
     }
 
@@ -439,7 +440,7 @@ enum OfficePlayArt {
     /// 40 × 40.
     static let arcade = made(40, 40) { m in
         m.rect(1, 1, 38, 38, 0xd6b588); m.rect(1, 1, 2, 38, 0xebd4ae); m.rect(1, 1, 38, 7, 0xf3ecdf); m.rect(2, 2, 36, 5, 0x4a433d)
-        m.rect(2, 8, 36, 21, 0x4a433d); m.rect(1, 29, 38, 5, 0xebd4ae); m.rect(1, 29, 38, 1, 0xfbeacb)
+        m.rect(2, 8, 36, 21, 0x4a433d); m.rect(1, 29, 38, 5, OfficeChristmas.isOn ? OfficeCabin.red : 0xebd4ae); m.rect(1, 29, 38, 1, 0xfbeacb)
         m.rect(8, 27, 2, 4, 0xe8eefc); m.rect(7, 26, 4, 3, 0xcc8765); m.rect(25, 31, 3, 2, 0x93ab87); m.rect(30, 31, 3, 2, 0xcc8765)
         m.rect(15, 35, 10, 3, 0xab8659); m.rect(19, 36, 2, 1, 0xf3ecdf)
     }

@@ -36,9 +36,10 @@ enum IslandScenery {
     private static let ink = 0x2a1a24
     private static let wood = 0x9a6238, woodDark = 0x6e4228, woodLight = 0xc98f56
     struct Theme { let wall: Int, floor: Int, rug: Int, accent: Int }
-    static let themes = [
+    static let themes = (OfficeChristmas.isOn ? OfficeCabin.themes : [
         Theme(wall: 0xf7f2e9, floor: 0xe8d5b7, rug: 0xf3ede1, accent: 0x9db592),
         Theme(wall: 0xf7f2e9, floor: 0xe8d5b7, rug: 0xf3ede1, accent: 0xd99a78),
+    ]) + [
         Theme(wall: 0xf4d27a, floor: 0xe9f1fc, rug: 0xe09a3a, accent: 0xffe08a),
     ]
     // The rooms: warm white, oak and oatmeal, with sage touches in the studio and clay in the lounge.
@@ -123,6 +124,7 @@ enum IslandScenery {
     }
 
     private static func paintRoom(_ m: Pixmap, _ room: Int, _ sky: IslandSky) {
+        if OfficeChristmas.isOn { return OfficeCabin.paint(m, room, sky) }
         let t = themes[room - 1], x = OfficePlan.left(room), w = OfficePlan.roomWidth, wall = OfficePlan.wallHeight, deep = OfficePlan.floorEnd - wall
         // Pale boards
         let seam = Pixmap.mix(t.floor, 0x6a3c22, 0.13)
@@ -155,11 +157,10 @@ enum IslandScenery {
         let b = OfficePlan.board(room)
         m.soft(b.x - 3, b.y - 3, b.w + 6, b.h + 6, line); m.rect(b.x - 2, b.y - 2, b.w + 4, b.h + 4, room == 1 ? linen : oak)
         if room == 2 { m.rect(b.x + 30, b.y + b.h + 2, 34, 3, line); for (i, c) in [clay, linen, stone].enumerated() { m.rect(b.x + 34 + i * 9, b.y + b.h + 1, 6, 2, c) } }
-        if OfficeChristmas.isOn { OfficeChristmas.garland(m, x + 2, w - 4) }
     }
 
     /// The view: sky and sea, in whatever shape the window is.
-    private static func view(_ sky: IslandSky, _ y: Int, _ from: Int, _ to: Int) -> Int {
+    static func view(_ sky: IslandSky, _ y: Int, _ from: Int, _ to: Int) -> Int {
         let line = from + (to - from) * 6 / 10
         return y < line ? Pixmap.mix(sky.top, sky.bottom, Double(y - from) / Double(line - from)) : Pixmap.mix(sky.sea, 0x0a3a6a, 0.25 * Double(to - y) / Double(to - line))
     }
@@ -238,43 +239,45 @@ enum IslandScenery {
         let picture: Pixmap; let x: Int, top: Int, y: Int
         /// What it's for, if you can click it.
         var use: Use?
-        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), game(OfficeGame, Int), net, music(Int), arcade, relax(OfficeActivity), boat }
+        enum Use: Hashable { case drink(Int), coffee(Int), sofa(Int), bed, lamp(Int), fan(Int), hoop(Int), tree(Int), game(OfficeGame, Int), net, music(Int), arcade, relax(OfficeActivity), boat, train, hearth, shelf, lowTable }
     }
 
     static let props: [Prop] = {
         var all: [Prop] = []
+        let cabin = OfficeChristmas.isOn
         let floor = OfficePlan.floorEnd, front = floor - 18
         for room in OfficePlan.indoors {
             let x = OfficePlan.left(room)
-            for wx in [x, x + 152] { all.append(Prop(picture: frontWall(room), x: wx, top: floor - 19, y: floor)) }
-            all.append(Prop(picture: OfficePlayArt.lamp, x: x + 1, top: 52, y: 94, use: .lamp(room)))
+            for wx in [x, x + 152] { all.append(Prop(picture: cabin ? OfficeCabin.frontWall : frontWall(room), x: wx, top: floor - 19, y: floor)) }
+            all.append(Prop(picture: cabin ? OfficeCabin.lamp : OfficePlayArt.lamp, x: x + 1, top: 52, y: 94, use: .lamp(room)))
             all.append(Prop(picture: OfficePlayArt.fan, x: x + 255, top: 52, y: 94, use: .fan(room)))
             all.append(Prop(picture: coffeeMachine, x: x + 3, top: front - 38, y: front, use: .coffee(room)))
             all.append(Prop(picture: jug, x: x + 17, top: front - 38, y: front, use: .drink(room)))
-            all.append(Prop(picture: shelf(room), x: x + (room == 1 ? 196 : 184), top: front - 38, y: front))
+            all.append(Prop(picture: cabin ? OfficeCabin.shelf(room) : shelf(room), x: x + (room == 1 ? 196 : 184), top: front - 38, y: front, use: cabin ? .shelf : nil))
         }
         let x1 = OfficePlan.left(1), x2 = OfficePlan.left(2)
         // Room 1
         all.append(Prop(picture: OfficePlayArt.hoop, x: x1 + 76, top: 38, y: 73, use: .hoop(1)))
-        all.append(Prop(picture: plotter, x: x1 + 20, top: 60, y: 97))
-        all.append(Prop(picture: cabinets, x: x1 + 138, top: 70, y: 99))
-        all.append(Prop(picture: olive, x: x1 + 235, top: 57, y: 98))
+        all.append(Prop(picture: cabin ? OfficeCabin.printer : plotter, x: x1 + 20, top: 60, y: 97))
+        all.append(Prop(picture: cabin ? OfficeCabin.drawers : cabinets, x: x1 + 138, top: 70, y: 99, use: cabin ? .train : nil))
+        all.append(Prop(picture: cabin ? OfficeCabin.sack : olive, x: x1 + 235, top: cabin ? 67 : 57, y: 98))
         let desk = OfficePlan.table
-        all.append(Prop(picture: bigTable, x: x1 + desk.x - 1, top: desk.y - 5, y: desk.y + desk.h))
+        all.append(Prop(picture: cabin ? OfficeCabin.desk : bigTable, x: x1 + desk.x - 1, top: desk.y - 5, y: desk.y + desk.h))
         for (i, s) in OfficePlan.tableSeats.enumerated() {
-            all.append(Prop(picture: stool(i % 2 == 0 ? 0xeee5d5 : 0xcfc9be, back: false), x: x1 + s - 10, top: desk.y - 13, y: desk.y - 5))
-            all.append(Prop(picture: stool(i % 2 == 0 ? 0xcfc9be : 0xeee5d5, back: true), x: x1 + s - 10, top: 171, y: 182))
+            all.append(Prop(picture: cabin ? OfficeCabin.stool(i, back: false) : stool(i % 2 == 0 ? 0xeee5d5 : 0xcfc9be, back: false), x: x1 + s - 10, top: desk.y - 13, y: desk.y - 5))
+            all.append(Prop(picture: cabin ? OfficeCabin.stool(i + 1, back: true) : stool(i % 2 == 0 ? 0xcfc9be : 0xeee5d5, back: true), x: x1 + s - 10, top: 171, y: 182))
         }
         all.append(Prop(picture: OfficeGameArt.stand, x: x1 + 61, top: front - 28, y: front - 1, use: .game(.coin, 1)))
         // Room 2
         all.append(Prop(picture: OfficeGameArt.darts, x: x2 + 20, top: 9, y: 73, use: .game(.darts, 2)))
         all.append(Prop(picture: OfficePlayArt.arcade, x: x2 + 74, top: 58, y: 98, use: .arcade))
         for (i, s) in OfficePlan.couches.enumerated() {
-            all.append(Prop(picture: couch(i == 1), x: x2 + s.x - 1, top: s.y - 14, y: s.y + 4))
-            all.append(Prop(picture: couchArm(i == 1), x: x2 + s.x - 1, top: s.y + 49, y: s.y + 61))
+            all.append(Prop(picture: cabin ? OfficeCabin.couch(i == 1) : couch(i == 1), x: x2 + s.x - 1, top: s.y - 14, y: s.y + 4))
+            all.append(Prop(picture: cabin ? OfficeCabin.couchArm : couchArm(i == 1), x: x2 + s.x - 1, top: s.y + 49, y: s.y + 61))
         }
-        for (i, p) in OfficePlan.poufs.enumerated() { all.append(Prop(picture: pouf(i == 0 ? 0xeee5d5 : 0xdcb79f), x: x2 + p - 10, top: 131, y: 133)) }
-        all.append(Prop(picture: lowTable, x: x2 + OfficePlan.lowTable.x - 1, top: 145, y: 172))
+        for (i, p) in OfficePlan.poufs.enumerated() { all.append(Prop(picture: cabin ? OfficeCabin.pouf(i) : pouf(i == 0 ? 0xeee5d5 : 0xdcb79f), x: x2 + p - 10, top: 131, y: 133)) }
+        all.append(Prop(picture: cabin ? OfficeCabin.lowTable : lowTable, x: x2 + OfficePlan.lowTable.x - 1, top: 145, y: 172, use: cabin ? .lowTable : nil))
+        if cabin { let f = OfficePlan.hearth; all.append(Prop(picture: OfficeCabin.fireplace, x: x2 + f.x - 2, top: 65, y: 100, use: .hearth)) }
         all.append(Prop(picture: OfficeGameArt.fourTable, x: x2 + 66, top: front - 44, y: front - 1, use: .game(.four, 2)))
         // Room 3
         for (i, s) in OfficePlan.sofas.enumerated() {
@@ -291,7 +294,7 @@ enum IslandScenery {
         all.append(Prop(picture: hammock, x: 506, top: 262, y: 300, use: .bed))
         if OfficeChristmas.isOn {
             all.append(Prop(picture: OfficeChristmas.snowman, x: 82, top: 250, y: 285))
-            for room in 1 ... 3 { let at = OfficePlan.tree(room); all.append(Prop(picture: OfficeChristmas.tree, x: at.x, top: at.y, y: at.y + 39, use: .tree(room))) }
+            for room in 1 ... 3 { let at = OfficePlan.tree(room); all.append(Prop(picture: room == 3 ? OfficeChristmas.tree : OfficeCabin.tree, x: at.x, top: at.y, y: at.y + (room == 3 ? 39 : 61), use: .tree(room))) }
         }
         all.append(Prop(picture: OfficeChristmas.capped(drinks, 3), x: 0, top: 240, y: 285, use: .drink(3)))
         all.append(Prop(picture: OfficeChristmas.capped(palm(false), 1), x: -34, top: 62, y: 288))
@@ -348,7 +351,6 @@ enum IslandScenery {
         m.rect(0, 0, 120, 19, line); m.rect(0, 1, 120, 4, linen); m.rect(0, 6, 120, 12, oak)
         for x in stride(from: 0, to: 120, by: 6) { m.rect(x, 7, 1, 11, oakDark, 0.55); m.rect(x + 1, 7, 1, 11, oakLight, 0.6) }
         m.rect(0, 6, 120, 1, line, 0.35); m.rect(0, 5, 120, 1, room == 1 ? sage : clay)
-        if OfficeChristmas.isOn { OfficeChristmas.wreath(m, 60, 10, 5, 14, quiet: true) }
         return m
     }
 
@@ -379,7 +381,7 @@ enum IslandScenery {
         m.rect(6, 2, 24, 3, 0xffffff); m.rect(6, 4, 24, 1, oat); m.ellipse(30, 3, 1, 1, stone); m.rect(62, 3, 22, 2, sageDark); m.rect(64, 3, 18, 1, sage)
     }
 
-    /// Books, boxes and stockings, in the front corner of a room: 42 × 39.
+    /// Books and boxes, in the front corner of a room: 42 × 39.
     private static func shelf(_ room: Int) -> Pixmap {
         gentle(42, 39) { m in
             let accent = room == 1 ? [sage, sageDark] : [clay, clayDark], books = [linen, stone, accent[0], 0xfffcf5, oat, accent[1], char]
@@ -394,7 +396,6 @@ enum IslandScenery {
                 }
             }
             m.rect(6, 1, 5, 2, sage); m.rect(28, 0, 7, 3, linen)
-            if OfficeChristmas.isOn { OfficeChristmas.stockings(m, 6, 25, quiet: true) }
         }
     }
 

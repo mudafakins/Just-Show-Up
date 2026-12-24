@@ -143,6 +143,7 @@ enum OfficeGameArt {
         let m = Pixmap(46, 44), c = 0xd6b588
         for x in [3, 38] { m.rect(x, 30, 5, 12, 0xab8659); m.rect(x - 2, 40, 9, 3, 0xab8659) }
         m.soft(1, 1, 44, 36, c); m.rect(3, 1, 40, 1, 0xebd4ae); m.rect(1, 34, 44, 3, 0xab8659)
+        if OfficeChristmas.isOn { m.rect(1, 34, 44, 3, OfficeCabin.red); for x in stride(from: 3, to: 44, by: 6) { m.rect(x, 34, 3, 3, 0xfbf1df) } }
         return m.outlined(0x5c4a3c)
     }()
     static func fourLive(_ m: Pixmap, _ x: Int, _ top: Int, _ g: FourGame, waiting one: Bool, _ t: Double) {
@@ -165,6 +166,7 @@ enum OfficeGameArt {
         } }
         m.ellipse(24, 24, 3, 3, 0x6c8562); m.rect(23, 23, 2, 2, 0xb5524a)
         m.rect(29, 16, 3, 1, 0xffb03a); m.rect(32, 14, 2, 2, 0xffffff)
+        if OfficeChristmas.isOn { for i in 0 ..< 16 { let a = Double(i) * .pi / 8; m.ellipse(24 + Int((cos(a) * 21).rounded()), 24 + Int((sin(a) * 21).rounded()), 1, 1, i % 2 == 0 ? OfficeCabin.red : OfficeCabin.green) } }
         return m.outlined(0x5c4a3c)
     }()
 

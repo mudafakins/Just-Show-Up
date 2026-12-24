@@ -39,12 +39,12 @@ extension OfficePlan {
     /// Where to stand to decorate a room's tree, best first.
     static func treeSpots(_ room: Int) -> [CGPoint] {
         let x = Double(left(room))
-        return room == 3 ? [CGPoint(x: 178, y: 282), CGPoint(x: 178, y: 266)] : [CGPoint(x: x + 250, y: 194), CGPoint(x: x + 234, y: 194)]
+        return room == 3 ? [CGPoint(x: 178, y: 282), CGPoint(x: 178, y: 266)] : [CGPoint(x: x + 226, y: 194), CGPoint(x: x + 210, y: 194)]
     }
-    /// The tree's top left corner.
-    static func tree(_ room: Int) -> (x: Int, y: Int) { room == 3 ? (184, 247) : (left(room) + 244, 193) }
+    /// The tree's top left corner. The rooms' trees are bigger than the beach's.
+    static func tree(_ room: Int) -> (x: Int, y: Int) { room == 3 ? (184, 247) : (left(room) + 234, 172) }
     static func isTree(_ p: CGPoint) -> Int? {
-        OfficeChristmas.isOn ? (1 ... 3).first { isIn(Block(x: tree($0).x, y: tree($0).y, w: 24, h: 40), p) } : nil
+        OfficeChristmas.isOn ? (1 ... 3).first { isIn(Block(x: tree($0).x, y: tree($0).y, w: $0 == 3 ? 24 : 38, h: $0 == 3 ? 40 : 62), p) } : nil
     }
 }
 
@@ -172,11 +172,12 @@ struct OfficeTreeChoices: View {
 enum OfficeFestiveArt {
     private static let ink = 0x2a1a24, red = 0xe0404a, gold = 0xffd84d
 
-    // Where ornaments hang on the 24 × 40 tree, from the top down.
+    // Where ornaments hang on the 24 × 40 tree, from the top down, and on the rooms' 38 × 62 one.
+    private static let bigPlaces = [(18, 14), (14, 21), (21, 23), (11, 29), (25, 31), (16, 31), (8, 38), (21, 37), (28, 38), (11, 46), (18, 46), (25, 45)]
     private static let places = [(11, 10), (8, 15), (13, 14), (10, 19), (16, 19), (6, 20), (8, 25), (14, 24), (18, 27), (4, 28), (11, 28), (15, 28)]
 
-    static func ornaments(_ m: Pixmap, _ x: Int, _ top: Int, _ all: [OfficeOrnament?]) {
-        for (o, p) in zip(all, places) {
+    static func ornaments(_ m: Pixmap, _ x: Int, _ top: Int, _ all: [OfficeOrnament?], big: Bool) {
+        for (o, p) in zip(all, big ? bigPlaces : places) {
             guard let o else { continue }
             let px = x + p.0, py = top + p.1
             switch o {
