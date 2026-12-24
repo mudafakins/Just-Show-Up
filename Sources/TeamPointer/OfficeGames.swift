@@ -2,19 +2,19 @@ import AppKit
 import SwiftUI
 
 // The games in the office's rooms. Room 1 has a coin on a stand, Room 2 four in a row
-// (OfficeFour.swift) and darts (OfficeDarts.swift), and Room 3 a tennis court in the snow: click one, walk there, and
-// it opens in a small pop-up beside it (OfficePopup.swift). Coin and tennis themselves (Games.swift, Tennis.swift) still travel over the
-// call, so everyone in the room can play or watch, older versions included.
+// (OfficeFour.swift), darts (OfficeDarts.swift) and table tennis: click one, walk there, and the view zooms in to play it
+// in place (OfficeZoom.swift). Coin and table tennis themselves (Games.swift, TableTennis.swift) travel over the
+// call, so everyone in the room can play or watch.
 
 enum OfficeGame: String, CaseIterable, Hashable {
-    case coin, tennis, four, darts
+    case coin, tableTennis, four, darts
 
-    static func all(in room: Int) -> [OfficeGame] { room == 1 ? [.coin] : room == 2 ? [.four, .darts] : room == 3 ? [.tennis] : [] }
+    static func all(in room: Int) -> [OfficeGame] { room == 1 ? [.coin] : room == 2 ? [.tableTennis, .four, .darts] : [] }
 
     var title: String {
         switch self {
         case .coin: "Coin Flip"
-        case .tennis: "Tennis"
+        case .tableTennis: "Table Tennis"
         case .four: "Four in a Row"
         case .darts: "Darts"
         }
@@ -23,9 +23,9 @@ enum OfficeGame: String, CaseIterable, Hashable {
     /// Where people stand: the players first, then room to watch. From the room's left edge.
     private var places: [(x: Double, y: Double)] {
         switch self {
-        case .coin: [(82, 230), (54, 230)]
-        case .tennis: [(280, 362), (206, 290), (206, 310), (206, 330)]
-        case .four: [(58, 230), (118, 230), (78, 210), (98, 210)]
+        case .coin: [(187, 226), (157, 230)]
+        case .tableTennis: [(100, 211), (50, 170), (50, 152), (100, 130)]
+        case .four: [(152, 230), (212, 230), (172, 210), (192, 210)]
         case .darts: [(42, 110), (58, 110)]
         }
     }
@@ -34,9 +34,8 @@ enum OfficeGame: String, CaseIterable, Hashable {
     /// `x` from the room's left edge.
     static func at(_ x: Double, _ y: Double, _ room: Int) -> OfficeGame? {
         switch room {
-        case 1: x >= 60 && x < 76 && y >= 200 && y < 233 ? .coin : nil
-        case 2: x >= 66 && x < 111 && y >= 186 && y < 233 ? .four : x >= 20 && x < 68 && y >= 9 && y < 58 ? .darts : nil
-        case 3: y >= 270 && y < 360 && abs(x - 280) < 44 + (y - 270) * 0.22 ? .tennis : nil
+        case 1: x >= 164 && x < 180 && y >= 200 && y < 233 ? .coin : nil
+        case 2: x >= 160 && x < 205 && y >= 186 && y < 233 ? .four : x >= 72 && x < 128 && y >= 134 && y < 193 ? .tableTennis : x >= 20 && x < 68 && y >= 9 && y < 58 ? .darts : nil
         default: nil
         }
     }
@@ -50,7 +49,7 @@ enum OfficeGame: String, CaseIterable, Hashable {
                 switch game {
                 case .darts: return .up
                 case .coin: return i == 0 ? .left : .right
-                case .tennis: return [.up, .right, .right, .right][i]
+                case .tableTennis: return [.up, .right, .right, .down][i]
                 case .four: return [.right, .left, .down, .down][i]
                 }
             }
@@ -66,13 +65,13 @@ extension OfficeStore {
         switch game {
         case .coin, .darts: break
         case .four: leaveFour()
-        case .tennis: if games?.tennis.isPlayer == true { games?.tennis.leaveTable() }
+        case .tableTennis: if games?.tableTennis.isPlayer == true { games?.tableTennis.leaveTable() }
         }
     }
 
     var isPlayingGame: Bool {
         switch screen {
-        case .game(.tennis, _): games?.tennis.isPlayer == true
+        case .game(.tableTennis, _): games?.tableTennis.isPlayer == true
         case .game(.four, _): myFourSide != nil
         default: false
         }
@@ -83,11 +82,11 @@ extension OfficeStore {
         let seats: [UUID?]
         switch game {
         case .coin: return "Click to flip a coin for everyone here"
-        case .tennis: seats = [games.tennis.a, games.tennis.b]
+        case .tableTennis: seats = [games.tableTennis.a, games.tableTennis.b]
         case .four: seats = [fourSeat(0), fourSeat(1)]
         case .darts: return "Click to play darts" + (dartsBest.map { " · team best: \($0.score)" + ($0.name.map { " by \($0)" } ?? "") } ?? "")
         }
-        let names = seats.compactMap { $0 }.map { $0 == Court.computer ? "the computer" : walkers[$0]?.person.name ?? games.nameFor($0) }
+        let names = seats.compactMap { $0 }.map { $0 == Pong.computer ? "the computer" : walkers[$0]?.person.name ?? games.nameFor($0) }
         switch names.count {
         case 2: return "\(names[0]) and \(names[1]) are playing · click to watch"
         case 1: return "\(names[0]) is waiting for someone to play \(game.title.lowercased()) with · click to join"
@@ -95,22 +94,15 @@ extension OfficeStore {
         }
     }
 
-    /// A teammate flipped the coin: in Room 1 the small pop-up shows it to everyone.
-    /// Busy with something else, or in another room, I'm told how it landed.
+    /// A teammate flipped the coin. My view never jumps there by itself: a note offers to
+    /// watch, and I'm told how it landed.
     func showFlip(by name: String, heads: Bool) {
         if myRoom == 1, screen == .game(.coin, 1) { return }
-        if myRoom == 1, screen == nil {
-            screen = .game(.coin, 1)
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(GameStore.flipDuration + 4))
-                // It opened by itself, so it closes by itself; not if I've flipped since.
-                if screen == .game(.coin, 1), games?.flipBy != "You", games?.flipLanded == true { screen = nil }
-            }
-            return
-        }
+        if myRoom == 1 { coinInvite = name }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(GameStore.flipDuration))
-            say("\(name) flipped: \(heads ? "Heads" : "Tails")")
+            coinInvite = nil
+            if screen != .game(.coin, 1) { say("\(name) flipped: \(heads ? "Heads" : "Tails")") }
         }
     }
 }
@@ -120,15 +112,6 @@ extension OfficeStore {
 @MainActor
 enum OfficeGameArt {
     private static let ink = 0x2a1a24
-
-    /// Across the court in the snow: 112 × 11.
-    static let net: Pixmap = {
-        let m = Pixmap(112, 11)
-        for y in 3 ..< 9 { for x in 3 ..< 109 where (x + y) % 2 == 0 { m.rect(x, y, 1, 1, 0xf4f8ff) } }
-        m.rect(3, 2, 106, 2, 0xffffff); m.rect(55, 3, 2, 7, 0xffffff)
-        for x in [0, 108] { m.rect(x, 0, 4, 11, ink); m.rect(x + 1, 1, 2, 9, 0xffc53d) }
-        return m
-    }()
 
     /// 14 × 28: a stand with a cushion; the coin is drawn live.
     static let stand: Pixmap = {
@@ -184,24 +167,13 @@ enum OfficeGameArt {
         if wide > 2 { m.rect(cx - 1, cy - 2, 1, 4, 0x7f8ba0); m.rect(cx - 2, cy - 3, 2, 1, 0xffffff) }
     }
 
-    /// The match going on in Room 3, on its court: the ball and the score, or a bouncing ball while one waits.
-    static func tennisLive(_ m: Pixmap, _ g: TennisGame, _ t: Double) {
-        if g.a != nil, g.b != nil {
-            score(m, 280, 296, g.viewFromB ? g.scoreB : g.scoreA, g.viewFromB ? g.scoreA : g.scoreB)
-            if g.phase == .playing || g.phase == .serving {
-                let b = g.ballNow(Date()), at = OfficeCourt.point(b, flipped: g.viewFromB), shade = OfficeCourt.point(CourtPoint(x: b.x, y: b.y, z: 0), flipped: g.viewFromB)
-                m.rect(Int(shade.x) - 1, Int(shade.y), 3, 1, 0x0a2030, 0.4); m.rect(Int(at.x) - 1, Int(at.y) - 3, 3, 3, 0xe6ff4d)
-            }
-        } else if g.a != nil || g.b != nil { waiting(m, 280, 278, 0xe6ff4d, t) }
-    }
-
-    private static func score(_ m: Pixmap, _ cx: Int, _ y: Int, _ a: Int, _ b: Int) {
+    static func score(_ m: Pixmap, _ cx: Int, _ y: Int, _ a: Int, _ b: Int) {
         let l = "\(a)", r = "\(b)", wide = (l.count + r.count) * 4 + 7, x = cx - wide / 2
         m.soft(x, y, wide, 9, 0x22284a)
         m.text(l, x + 2, y + 2, 0xffd84d); m.rect(x + 3 + l.count * 4, y + 4, 2, 1, 0xffffff); m.text(r, x + 6 + l.count * 4, y + 2, 0xffd84d)
     }
 
-    private static func waiting(_ m: Pixmap, _ cx: Int, _ y: Int, _ c: Int, _ t: Double) {
+    static func waiting(_ m: Pixmap, _ cx: Int, _ y: Int, _ c: Int, _ t: Double) {
         m.soft(cx - 7, y, 14, 11, ink); m.soft(cx - 6, y + 1, 12, 9, 0xffffff); m.rect(cx - 1, y + 10, 2, 2, ink)
         m.rect(cx - 1, y + 6 - Int(4 * abs(sin(t * 4))), 3, 3, Pixmap.mix(c, 0x804000, 0.2))
     }

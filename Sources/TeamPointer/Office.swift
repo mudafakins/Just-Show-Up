@@ -118,10 +118,20 @@ final class OfficeStore: ObservableObject {
     @Published var note: String?
     @Published var screen: OfficeScreen? {
         didSet {
-            if case .game(let game, _) = oldValue, screen != oldValue { leaveGame(game) }
+            guard screen != oldValue else { return }
+            if case .game(let game, _) = oldValue { leaveGame(game) }
+            if screen != nil { hoveredThing = nil; hoveredRoom = nil }
+            moveCamera()
         }
     }
-    /// The coin and tennis; they travel over the call.
+    /// Zoomed in on what I'm playing: see OfficeZoom.swift
+    var camera = OfficeCamera()
+    @Published var isGliding = false
+    /// Who is flipping the coin, while I could go and watch.
+    @Published var coinInvite: String?
+    /// My pen on the board; nil is the rubber.
+    @Published var pen: Int? = 0
+    /// The coin and table tennis; they travel over the call.
     weak var games: GameStore?
     @Published var doing: OfficeDoing?
     let music = OfficeMusic()
@@ -345,8 +355,8 @@ final class OfficeStore: ObservableObject {
 
     /// A click: walk there, and join the room it's in (the boat means leaving mine).
     func click(_ p: CGPoint) {
-        // A click beside the small pop-up closes it and does what it always does, but doesn't spoil a game.
-        if screen != nil { if isBusyPlaying { return }; screen = nil }
+        // A click beside what I'm zoomed in on only zooms out again, and doesn't spoil a game.
+        if screen != nil { if !isBusyPlaying { screen = nil }; return }
         guard let me = myID(), let w = walkers[me] else { return }
         if let thing = thing(at: p) {
             // Things in a room I'm not in do nothing: they mustn't join its call.
@@ -386,7 +396,7 @@ final class OfficeStore: ObservableObject {
 
     /// Where the pointer is on the floor plan; nil when it's off it.
     func hover(_ p: CGPoint?) {
-        let thing = p.flatMap { thing(at: $0) }
+        let p = screen == nil ? p : nil, thing = p.flatMap { thing(at: $0) }
         let room = thing == nil ? p.map(OfficePlan.clickedRoom) : nil
         if hoveredThing != thing { hoveredThing = thing }
         if hoveredRoom != room { hoveredRoom = room }
@@ -407,7 +417,7 @@ final class OfficeStore: ObservableObject {
         case .tree(let room): return room
         case .seat: return 3
         case .relax(let act): return act == .fish && myRoom == 0 ? 0 : 3 // there's fishing from the boat too
-        case .coffee(let room), .hoop(let room), .game(_, let room): return room
+        case .coffee(let room), .hoop(let room), .game(_, let room), .snack(let room, _): return room
         case .bed: return 3
         case .lamp(let room), .party(let room), .fan(let room): return room
         case .pet(let kind): return petZone(kind)
@@ -440,6 +450,7 @@ final class OfficeStore: ObservableObject {
         if let more = playThing(at: p) { return more }
         if let zone = OfficePlan.isDrinks(p) { return .drink(zone) }
         if let room = OfficePlan.isCoffee(p) { return .coffee(room) }
+        if let at = OfficePlan.isSnack(p) { return .snack(at.room, at.snack) }
         if OfficeChristmas.isOn {
             let near = walkers.values.map { staged($0, t) }.filter { w in
                 w.person.id != me && w.person.room == myRoom && abs(w.position.x - p.x) < 9 && p.y < w.position.y + 2 && p.y > w.position.y - 30
@@ -464,7 +475,7 @@ final class OfficeStore: ObservableObject {
         prompt = nil
         func walk(to spot: CGPoint) { intent = (thing, spot); myTarget = spot; myLie = false }
         switch thing {
-        case .drink(let zone), .coffee(let zone):
+        case .drink(let zone), .coffee(let zone), .snack(let zone, _):
             let others = walkers.filter { $0.key != me }.map(\.value.goal)
             let spots = OfficePlan.drinkSpots(zone)
             walk(to: spots.first { s in !others.contains { hypot($0.x - s.x, $0.y - s.y) < 6 } } ?? spots[0])
@@ -630,6 +641,11 @@ final class OfficeStore: ObservableObject {
                     drinkUntil = now.addingTimeInterval(Self.drinkSeconds)
                     effects[me]?.drink = nil
                     OfficeSounds.brew()
+                case .snack(_, let snack):
+                    drinkKind = snack.rawValue
+                    drinkUntil = now.addingTimeInterval(Self.drinkSeconds)
+                    effects[me]?.drink = nil
+                    OfficeSounds.rustle()
                 case .ball(let zone): chase(zone)
                 case .arcade:
                     if play.run.phase == .over { play.run = RooftopRun(seed: .random(in: 1 ... .max)) }
@@ -641,7 +657,7 @@ final class OfficeStore: ObservableObject {
             }
         }
         let sipping = effects[me].map { $0.drink != nil && Self.sips(t - $0.drinkSince) } ?? false
-        if sipping, !wasSipping { OfficeSounds.sip() }
+        if sipping, !wasSipping { if effects[me]?.drink.flatMap(OfficeSnack.init) != nil { OfficeSounds.nibble() } else { OfficeSounds.sip() } }
         wasSipping = sipping
         let due = soundsDue.filter { $0.at <= t }
         soundsDue.removeAll { $0.at <= t }
@@ -685,6 +701,7 @@ final class OfficeStore: ObservableObject {
         IslandScenery.sea(m, sky, t) { drawRay(m, t) }
         m.originX = IslandScenery.left; m.originY = IslandScenery.top
         IslandScenery.beachAnimals(m, t)
+        if OfficeRink.isOpen { OfficeRink.lights(m, t) }
         for room in OfficePlan.indoors {
             wallScreen(m, room, t)
             if OfficeChristmas.isOn { OfficeCabin.lights(m, room, t) }
@@ -692,11 +709,11 @@ final class OfficeStore: ObservableObject {
         }
 
         // Furniture, people and balls from back to front.
-        let people = (walkers.values.map { staged($0, t) } + [computerPlayer(t)].compactMap { $0 }).sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
+        let people = (walkers.values.map { staged($0, t) } + [computerPlayer()].compactMap { $0 }).filter { !isInTheWay($0) }.sorted { ($0.position.y, $0.person.id.uuidString) < ($1.position.y, $1.person.id.uuidString) }
         let places = balls.map { ballPlace($0, t) }
         var crowd: [(y: Double, draw: () -> Void)] = people.map { w in
             // Someone lying down is on top of the bed they're in.
-            (w.position.y + (lies(w).lying ? 13 : 0), { self.draw(w, m, t); self.racket(w, m) })
+            (w.position.y + (lies(w).lying ? 13 : 0), { self.drawPerson(w, m, t); self.bat(w, m) })
         }
         for (ball, at) in zip(balls, places) where ball.zone > 0 && !at.moving && holder(of: ball) == nil { crowd.append((at.ground.y, { self.draw(ball, at, m, t) })) }
         // A parrot in the air is over everything.
@@ -710,11 +727,12 @@ final class OfficeStore: ObservableObject {
             let glows: Bool
             switch (lit, prop.use) {
             case (.drink(let a), .drink(let b)), (.coffee(let a), .coffee(let b)), (.hoop(let a), .hoop(let b)): glows = a == b
+            case (.snack(let a, _), .snacks(let b)): glows = a == b
             case (.seat(let a), .sofa(let b)): glows = a / 3 == b
             case (.bed, .bed), (.arcade, .arcade): glows = true
             case (.relax(let a), .relax(let b)): glows = a == b
             case (.tree(let a), .tree(let b)): glows = a == b
-            case (.game(let a, let r), .game(let b, let s)): glows = a == b && r == s && b != .tennis
+            case (.game(let a, let r), .game(let b, let s)): glows = a == b && r == s
             case (.lamp(let a), .lamp(let b)), (.fan(let a), .fan(let b)), (.music(let a), .music(let b)): glows = a == b
             default: glows = false
             }
@@ -735,8 +753,10 @@ final class OfficeStore: ObservableObject {
                 let c = castle(t), at = OfficeActivity.castlePlace
                 OfficeRelaxArt.sandcastle(m, Int(at.x), Int(at.y), c.level, falling: c.falling, t)
             case .hoop(let room): OfficePlayArt.score(m, prop.x, prop.top, hoopScore(room))
-            case .game(.coin, let room): OfficeGameArt.coin(m, prop.x, prop.top, room == myRoom ? games : nil, now)
-            case .net: if myRoom == 3, let games { OfficeGameArt.tennisLive(m, games.tennis, t) }
+            case .game(.coin, let room): if closeUp != .game(.coin, room) { OfficeGameArt.coin(m, prop.x, prop.top, room == myRoom ? games : nil, now) }
+            case .game(.tableTennis, _):
+                guard myRoom == 2, let g = games?.tableTennis else { break }
+                if closeUp != .game(.tableTennis, 2) { if g.a != nil, g.b != nil { m.blit(OfficeTableArt.small, prop.x, prop.top) }; OfficeTableArt.live(m, g, t) }
             case .tree(let room):
                 if room == 3 { OfficeChristmas.treeLights(m, prop.x, prop.top, t) } else { OfficeCabin.treeLights(m, prop.x, prop.top, t) }
                 OfficeFestiveArt.ornaments(m, prop.x, prop.top, ornaments(room), big: room != 3)
@@ -795,20 +815,29 @@ final class OfficeStore: ObservableObject {
         guard let e = effects[w.person.id], let drink = e.drink, !lies(w).lying else { return }
         let age = t - e.drinkSince, x = Int(w.position.x.rounded()), y = Int(w.position.y.rounded())
         if age < 1.4, OfficePlan.atDrinks(w.position, w.person.room) {
-            let tap = drink == Self.coffee ? x - 28 : x - 15
-            m.rect(tap, y - 15, 1, 6, drink == "water" ? 0x7fd0f0 : drink == Self.coffee ? 0x6e4228 : 0xfff4e0)
-            OfficeFunArt.cup(m, tap - 2, y - 10, drink, t)
+            if w.person.room == 3 {
+                m.rect(x - 15, y - 15, 1, 6, 0xfff4e0)
+                OfficeFunArt.cup(m, x - 17, y - 10, drink, t)
+            } else { // under the tap, or just off the shelf
+                let left = OfficePlan.left(w.person.room) + OfficePlan.pantry.x, top = OfficePlan.pantry.y
+                if OfficeSnack(rawValue: drink) != nil { OfficeFunArt.cup(m, x - 14 + Int(age * 3), y - 14 - Int(4 * sin(age / 1.4 * .pi)), drink, t) }
+                else {
+                    let tap = left + (drink == Self.coffee ? 10 : 34)
+                    m.rect(tap, top + 21, 1, 5, drink == "water" ? 0x7fd0f0 : 0x6e4228)
+                    OfficeFunArt.cup(m, tap - 3, top + 24, drink, t)
+                }
+            }
         } else if w.isSeated, w.atDesk {
             if Self.sips(age) { OfficeFunArt.cup(m, x - 3, y - 9, drink, t) } else { OfficeFunArt.cup(m, x + 8, y - 1, drink, t) }
         } else if w.facing != .up {
             let side = w.facing == .left ? -1 : 1, drop = w.isSeated ? 5 : 0
-            if Self.sips(age), !w.isWalking { OfficeFunArt.cup(m, w.facing == .down ? x - 3 : x + side * 7 - 3, y - 16 + drop, drink, t) }
+            if Self.sips(age), !w.isWalking { OfficeFunArt.cup(m, w.facing == .down ? x - 3 : x + side * 7 - 3, y - 16 + drop, drink, t); if OfficeSnack(rawValue: drink) != nil { OfficePantryArt.crumbs(m, x + (w.facing == .down ? 0 : side * 6), y - 9 + drop, t) } }
             // The other hand from the one that holds the ball.
             else { OfficeFunArt.cup(m, w.facing == .down ? x - 11 : x + side * 6 - 3, y - 11 + drop, drink, t) }
         }
     }
 
-    private func draw(_ w: Walker, _ m: Pixmap, _ t: Double) {
+    func drawPerson(_ w: Walker, _ m: Pixmap, _ t: Double) {
         let lie = lies(w)
         if lie.flat {
             let x = Int(w.position.x) - 16, y = Int(w.position.y) - 21 + Int((t * 0.9).truncatingRemainder(dividingBy: 2))
@@ -819,7 +848,7 @@ final class OfficeStore: ObservableObject {
         let seed = Double(OfficeLook.hash(w.person.id) % 1000)
         var pose = OfficeSprites.Pose()
         pose.facing = w.facing.rawValue
-        if !w.isWalking, !w.isSeated, !isOnCourt(w.person.id), let look = OfficeGame.facing(at: w.position, room: w.person.room) ?? (w.person.room == 2 && Self.isAtArcade(w.position) ? .up : nil) { pose.facing = look.rawValue }
+        if !w.isWalking, !w.isSeated, !isAtTable(w.person.id), let look = OfficeGame.facing(at: w.position, room: w.person.room) ?? (w.person.room == 2 && Self.isAtArcade(w.position) ? .up : nil) { pose.facing = look.rawValue }
         pose.sitting = w.isSeated
         if w.isWalking { pose.step = [0, 1, 0, 2][Int(w.walked / 6) % 4] }
         pose.blink = (t + seed).truncatingRemainder(dividingBy: 3.7) < 0.13
@@ -856,11 +885,11 @@ final class OfficeStore: ObservableObject {
         dress(w, m, x - 11, y - 30 + bob, facing: pose.facing, t)
     }
 
-    private func isOnCourt(_ id: UUID) -> Bool { walkers[id].map { onCourt($0, 0) != nil } ?? (id == Court.computer) }
-    private func racket(_ w: Walker, _ m: Pixmap) {
-        guard isOnCourt(w.person.id), let g = games?.tennis else { return }
-        let q = g.swingStart(w.person.id).map { Date().timeIntervalSince($0) / Court.swingTime }.flatMap { $0 >= 0 && $0 < 1 ? $0 : nil }
-        OfficeGameArt.racket(m, Int(w.position.x.rounded()), Int(w.position.y.rounded()), side: g.viewFromB ? -1 : 1, swing: q)
+    private func isAtTable(_ id: UUID) -> Bool { walkers[id].map { atTable($0) != nil } ?? (id == Pong.computer) }
+    private func bat(_ w: Walker, _ m: Pixmap) {
+        guard isAtTable(w.person.id), let g = games?.tableTennis, closeUp != .game(.tableTennis, 2) else { return }
+        let q = g.swingStart(w.person.id).map { Date().timeIntervalSince($0) / Pong.swingTime }.flatMap { $0 >= 0 && $0 < 1 ? $0 : nil }
+        OfficeTableArt.smallBat(m, Int(w.position.x.rounded()), Int(w.position.y.rounded()), near: w.position.y > OfficeTable.near, swing: q)
     }
 
     /// The hat or gift someone has on, and any snow that hit them.
@@ -947,6 +976,7 @@ final class OfficeStore: ObservableObject {
         let w = staged(w, lastStep.timeIntervalSinceReferenceDate)
         if isSwimming(w.person.id, lastStep.timeIntervalSinceReferenceDate) { return CGPoint(x: w.position.x, y: w.position.y - 37) }
         if isInBackRow(w) { return CGPoint(x: w.position.x, y: w.position.y - 35) }
+        if isAtTable(w.person.id), w.position.y < OfficeTable.near { return CGPoint(x: w.position.x, y: w.position.y - 41) } // the table would hide it
         return CGPoint(x: w.position.x, y: w.position.y + (w.isSeated ? (w.atDesk ? 25 : 12) : 7))
     }
 
@@ -983,19 +1013,13 @@ final class OfficeWindow {
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak office] _ in
                 MainActor.assumeIsolated { office?.screen = nil }
             }
-            // Tennis: a right click is a lob.
-            NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak office] event in
-                guard let office, event.window === w, case .game(.tennis, _) = office.screen, let tennis = office.games?.tennis, tennis.isPlayer else { return event }
-                tennis.swing(lob: true)
-                return nil
-            }
             // Arrow keys or WASD walk me around.
             NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak office] event in
                 guard let office, event.window === w else { return event }
                 if office.screen != nil {
                     guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
                     let down = event.type == .keyDown
-                    return office.popupKey(event.keyCode, down: down, again: down && event.isARepeat, walk: Self.direction(event.keyCode)) ? nil : event
+                    return office.zoomKey(event.keyCode, down: down, again: down && event.isARepeat, walk: Self.direction(event.keyCode)) ? nil : event
                 }
                 guard let direction = Self.direction(event.keyCode) else { return event }
                 let down = event.type == .keyDown
@@ -1053,14 +1077,14 @@ struct OfficeView: View {
         VStack(spacing: 10) {
             GeometryReader { geo in
                 let scale = geo.size.width / CGFloat(IslandScenery.width)
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                TimelineView(.animation(minimumInterval: office.isGliding ? nil : 1.0 / 30)) { context in
                     Canvas { canvas, size in draw(canvas, size, scale, context.date) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.1)))
                 .contentShape(Rectangle())
                 .overlay(alignment: .bottom) { OfficePromptBar() }
-                .overlay(alignment: .top) { OfficeDoingBar() }
+                .overlay(alignment: .top) { if office.screen == nil { OfficeDoingBar() } }
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     if case .active(let p) = phase { office.hover(onPlan(p, scale)) } else { office.hover(nil) }
                 }
@@ -1069,7 +1093,8 @@ struct OfficeView: View {
                 .accessibilityLabel("Virtual office")
             }
             .aspectRatio(CGSize(width: IslandScenery.width, height: IslandScenery.height), contentMode: .fit)
-            .overlay { OfficeScreenView() }
+            .overlay { OfficeZoomView() }
+            .overlay(alignment: .top) { OfficeNoticeBar() }
 
             Text(caption)
                 .font(.system(size: 11))
@@ -1118,9 +1143,9 @@ struct OfficeView: View {
         let mine = office.myID().flatMap { office.walkers[$0]?.person.room } ?? 0
         if let note = office.note { return note }
         switch office.screen {
-        case .board: return "Drag to draw · Esc closes"
-        case .game(let game, _): return game == .coin ? "Click the coin or press space to flip · Esc closes" : game == .darts ? "Your aim sways: click to throw · Esc closes" : office.isPlayingGame ? "Esc leaves the game" : "Esc closes"
-        case .arcade: return "Space or click to jump, hold to go higher · Esc closes"
+        case .board: return "Drag to draw · Esc zooms out"
+        case .game(let game, _): return game == .tableTennis && office.isPlayingGame ? "Move the mouse and click to hit · Esc leaves the game" : game == .coin ? "Click the coin or press space to flip · Esc zooms out" : game == .darts ? "Your aim sways: click to throw · Esc zooms out" : office.isPlayingGame ? "Esc leaves the game" : "Esc zooms out"
+        case .arcade: return "Space or click to jump, hold to go higher · Esc zooms out"
         case nil: break
         }
         if let thing = office.hoveredThing {
@@ -1129,6 +1154,7 @@ struct OfficeView: View {
             switch thing {
             case .drink: return mine < 3 ? "Click to get some water" : "Click to get a coconut drink"
             case .coffee: return "Click to make a coffee"
+            case .snack(_, let snack): return "Click to take \(snack.hint)"
             case .ball(let zone):
                 return office.holder(of: office.balls[zone]).map { "Click to take the ball from \($0.person.name)" } ?? "Click to pick up the ball"
             case .person(let id): return "Click to throw the ball to \(office.walkers[id]?.person.name ?? "them")"
@@ -1160,8 +1186,14 @@ struct OfficeView: View {
                with: .radialGradient(Gradient(colors: [colour, colour.opacity(0)]), center: .zero, startRadius: 0, endRadius: r))
     }
 
-    private func draw(_ canvas: GraphicsContext, _ size: CGSize, _ scale: Double, _ now: Date) {
+    private func draw(_ view: GraphicsContext, _ size: CGSize, _ scale: Double, _ now: Date) {
         guard let picture = office.picture(now: now) else { return }
+        // Everything but the names is drawn through the camera.
+        let real = Date().timeIntervalSinceReferenceDate, camera = office.camera.view(real), near = office.camera.nearness(real)
+        let zoom = Double(IslandScenery.width) / camera.width
+        var canvas = view
+        canvas.scaleBy(x: zoom, y: zoom)
+        canvas.translateBy(x: -camera.minX * scale, y: -camera.minY * scale)
         canvas.withCGContext { cg in
             cg.interpolationQuality = .none
             // CGImages are upside down in here.
@@ -1182,8 +1214,35 @@ struct OfficeView: View {
         var outside = Path(CGRect(origin: .zero, size: size))
         for n in OfficePlan.indoors { outside.addRect(room(n)) }
         canvas.fill(outside, with: .color(Self.colour(sky.tint).opacity(sky.tintAmount)), style: FillStyle(eoFill: true))
+        // At Christmas it's always a cosy evening indoors: dim and golden, with pools of warm light.
+        // The boards stay as bright as they are.
+        let clock = now.timeIntervalSinceReferenceDate
+        for n in OfficePlan.indoors where OfficeChristmas.isOn && office.light[n] > 0 {
+            let light = office.light[n], b = OfficePlan.board(n)
+            var walls = Path(room(n))
+            walls.addRect(CGRect(x: (Double(b.x) + o.x) * scale, y: (Double(b.y) + o.y) * scale, width: Double(b.w) * scale, height: Double(b.h) * scale))
+            // And it's still whatever time it is outside the windows.
+            if n == 1 { walls.addRect(CGRect(x: (Double(OfficePlan.left(1)) + 21 + o.x) * scale, y: (13 + o.y) * scale, width: 42 * scale, height: 38 * scale)) }
+            else { walls.addEllipse(in: CGRect(x: (Double(OfficePlan.left(2)) + 81 + o.x) * scale, y: (30 + o.y) * scale, width: 26 * scale, height: 26 * scale)) }
+            var dim = canvas
+            dim.blendMode = .multiply
+            dim.fill(walls, with: .color(Color(red: 0.86, green: 0.66, blue: 0.5).opacity(light)), style: FillStyle(eoFill: true))
+            var warm = canvas
+            warm.clip(to: walls, style: FillStyle(eoFill: true))
+            warm.blendMode = .plusLighter
+            for (i, p) in OfficeCabin.pools(n, lamp: office.isOn(.lamp, n)).enumerated() {
+                let flicker = 1 + 0.05 * sin(clock * 4.3 + Double(i) * 2) + 0.03 * sin(clock * 9.1 + Double(i))
+                Self.spot(warm, at: CGPoint(x: (p.at.x + o.x) * scale, y: (p.at.y + o.y) * scale), p.reach * scale, flat: p.flat, Color(red: 1, green: 0.66, blue: 0.27).opacity(p.strength * light * flicker))
+            }
+            // The coloured bulbs, soft on the wall under the garland and fainter on the floor
+            for i in 0 ..< 10 {
+                let c = Self.colour([0xff3b3b, 0x36d06a, 0xffc53d, 0x4b9bff][i % 4]), x = Double(OfficePlan.left(n)) + 14 + Double(i) * 27, glow = 0.75 + 0.25 * sin(clock * 1.1 + Double(i) * 2.2)
+                Self.spot(warm, at: CGPoint(x: (x + o.x) * scale, y: (16 + o.y) * scale), 24 * scale, flat: 0.9, c.opacity(0.26 * glow * light))
+                if i % 2 == n % 2 { Self.spot(warm, at: CGPoint(x: (x + o.x) * scale, y: (222 - Double(i % 3) * 52 + o.y) * scale), 42 * scale, flat: 0.45, c.opacity(0.1 * glow * light)) }
+            }
+        }
         for n in OfficePlan.indoors where night > 0 && office.light[n] > 0 {
-            canvas.fill(Path(room(n)), with: .color(.orange.opacity(0.13 * night * office.light[n])))
+            if !OfficeChristmas.isOn { canvas.fill(Path(room(n)), with: .color(.orange.opacity(0.13 * night * office.light[n]))) }
             // Lamplight spilling out of the door
             let glow = Color(red: 1, green: 0.75, blue: 0.35).opacity(0.5 * night * office.light[n])
             let door = CGPoint(x: (Double(OfficePlan.center(n)) + o.x) * scale, y: (Double(OfficePlan.floorEnd) + o.y) * scale)
@@ -1206,7 +1265,7 @@ struct OfficeView: View {
             canvas.fill(Path(room(n)), with: .color(Color(red: 0.03, green: 0.02, blue: 0.1).opacity((0.5 + 0.15 * night) * (1 - office.light[n]))))
         }
         if OfficeChristmas.isOn { // the fireplace: its glow stays when the lights are off
-            let f = OfficePlan.hearth, t = now.timeIntervalSinceReferenceDate, dark = max(0.3, night, 1 - office.light[2])
+            let f = OfficePlan.hearth, t = now.timeIntervalSinceReferenceDate, dark = max(0.75, night, 1 - office.light[2])
             let c = CGPoint(x: (Double(OfficePlan.left(2) + f.x + f.w / 2) + o.x) * scale, y: (90 + o.y) * scale)
             var light = canvas
             light.blendMode = .plusLighter
@@ -1239,19 +1298,23 @@ struct OfficeView: View {
                 canvas.fill(cores[i], with: .color(c))
             }
         }
+        if near > 0 { // the room steps back a little
+            let far = Gradient(stops: [.init(color: .black.opacity(0), location: 0.45), .init(color: .black.opacity(0.42 * near), location: 1)])
+            view.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(far, center: CGPoint(x: size.width / 2, y: size.height * 0.47), startRadius: 0, endRadius: size.width * 0.66))
+        }
         let me = office.myID()
-        let everyone = Array(office.walkers.values) + [office.computerPlayer(now.timeIntervalSinceReferenceDate)].compactMap { $0 }
+        let everyone = (Array(office.walkers.values) + [office.computerPlayer()].compactMap { $0 }).filter { !office.isInTheWay($0) }
         for w in everyone.sorted(by: { $0.position.y < $1.position.y }) {
             let mine = w.person.id == me
-            let name = canvas.resolve(
+            let name = view.resolve(
                 Text(mine ? "You" : w.person.name)
                     .font(.system(size: max(8, 6.4 * scale), weight: .semibold, design: .rounded))
                     .foregroundStyle(mine ? Color.black : Color.white)
             )
-            let text = name.measure(in: size), at = office.namePoint(w), p = CGPoint(x: at.x + o.x, y: at.y + o.y)
+            let text = name.measure(in: size), at = office.namePoint(w), p = CGPoint(x: (at.x + o.x - camera.minX) * zoom, y: (at.y + o.y - camera.minY) * zoom)
             let box = CGRect(x: p.x * scale - text.width / 2 - 5, y: p.y * scale - text.height / 2 - 1, width: text.width + 10, height: text.height + 2)
-            canvas.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(mine ? .white : .black.opacity(0.6)))
-            canvas.draw(name, at: CGPoint(x: box.midX, y: box.midY))
+            view.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(mine ? .white : .black.opacity(0.6)))
+            view.draw(name, at: CGPoint(x: box.midX, y: box.midY))
         }
     }
 }

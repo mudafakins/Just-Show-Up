@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Games for the people in my room: a shared coin flip, and tennis (Tennis.swift).
+// Games for the people in my room: a shared coin flip, and table tennis (TableTennis.swift).
 // Everything travels over the room's data channel (topic "games"); nobody runs a server.
 
 /// One message on the "games" channel. Only the fields a kind needs are set.
@@ -9,8 +9,8 @@ struct GameMessage: Codable {
     enum Kind: String, Codable {
         /// Someone flipped the coin.
         case coin
-        // Tennis: who sits where, the score, the ball, and each player's moves.
-        case tennisSeat, tennisTable, tennisBall, tennisPlayer, tennisSwing, tennisLeave, tennisAgain
+        // Table tennis: who sits where, the score, the ball, and each player's moves.
+        case pongSeat, pongTable, pongBall, pongPlayer, pongSwing, pongLeave, pongAgain
     }
 
     var t: Kind
@@ -33,22 +33,21 @@ struct GameMessage: Codable {
     var vz: Double?
     var server: UUID?
     var swinging: Bool?
-    /// Tennis: the swing is a lob.
-    var lob: Bool?
-    /// Tennis: where the computer player stands (sent by the referee).
+    /// Table tennis: the computer player's bat (sent by the referee).
+    var swingingB: Bool?
     var cx: Double?
     var cy: Double?
 }
 
 @MainActor
 final class GameStore: ObservableObject {
-    /// The tennis table, sharing this store's hooks.
-    let tennis = TennisGame()
+    /// Table tennis, sharing this store's hooks.
+    let tableTennis = TableTennisGame()
 
     /// The virtual office (the whole team, not just my room).
     let office = OfficeStore()
 
-    init() { tennis.host = self; office.games = self }
+    init() { tableTennis.host = self; office.games = self }
 
     // Coin
     @Published var coinHeads = true
@@ -108,7 +107,7 @@ final class GameStore: ObservableObject {
 
     /// Someone dropped out of the room.
     func peersChanged() {
-        tennis.peersChanged()
+        tableTennis.peersChanged()
     }
 
     // MARK: Messages
@@ -116,8 +115,8 @@ final class GameStore: ObservableObject {
     func receive(_ data: Data, from user: UUID) {
         guard let m = try? JSONDecoder().decode(GameMessage.self, from: data) else { return }
         switch m.t {
-        case .tennisSeat, .tennisTable, .tennisBall, .tennisPlayer, .tennisSwing, .tennisLeave, .tennisAgain:
-            tennis.receive(m, from: user)
+        case .pongSeat, .pongTable, .pongBall, .pongPlayer, .pongSwing, .pongLeave, .pongAgain:
+            tableTennis.receive(m, from: user)
         case .coin:
             guard let heads = m.heads, let id = m.flip else { return }
             guard id != lastFlipID else { return }

@@ -88,7 +88,7 @@ final class TeamStore: ObservableObject {
     // Rooms
     /// Set while I'm in a room.
     @Published var call: CallState? {
-        // Leaving or switching rooms ends my place on the tennis court.
+        // Leaving or switching rooms ends my place at the table tennis.
         didSet {
             if oldValue?.room != call?.room || oldValue?.isConnecting != call?.isConnecting { games.peersChanged() }
             // Raised hands belong to one room: leaving or switching clears them all, mine too.
@@ -159,7 +159,7 @@ final class TeamStore: ObservableObject {
     private var networkKey: String?
     private var isReconnecting = false
     private let engine = CallEngine()
-    /// Coin flip and tennis with the people in my room.
+    /// Coin flip and table tennis with the people in my room.
     let games = GameStore()
 
     init() {

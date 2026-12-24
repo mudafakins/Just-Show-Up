@@ -10,6 +10,8 @@ enum OfficeThing: Hashable {
     case drink(Int)
     /// A room's coffee machine.
     case coffee(Int)
+    /// Something off the rack in a room's pantry.
+    case snack(Int, OfficeSnack)
     case ball(Int)
     /// Someone to throw the ball to.
     case person(UUID)
@@ -21,7 +23,7 @@ enum OfficeThing: Hashable {
     case bed
     // See OfficePlay.swift
     case lamp(Int), party(Int), fan(Int)
-    /// The coin or the tennis court in a room.
+    /// The coin, table tennis and other games in a room.
     case game(OfficeGame, Int)
     /// A room's basketball hoop.
     case hoop(Int)
@@ -92,23 +94,22 @@ struct OfficeBall {
 
 extension OfficePlan {
     static func ballHome(_ zone: Int) -> CGPoint {
-        zone == 0 ? CGPoint(x: 390, y: 402) : zone == 3 ? CGPoint(x: 206, y: 358) : CGPoint(x: left(zone) + (zone == 1 ? 108 : 98), y: zone == 1 ? 218 : 206)
+        zone == 0 ? CGPoint(x: 390, y: 402) : zone == 3 ? CGPoint(x: 206, y: 358) : CGPoint(x: left(zone) + (zone == 1 ? 108 : 136), y: zone == 1 ? 218 : 200)
     }
     /// The hammock.
     static let bed = CGPoint(x: 532, y: 288)
 
     /// Where to stand for a drink, best first.
     static func drinkSpots(_ zone: Int) -> [CGPoint] {
-        zone == 3 ? [CGPoint(x: 58, y: 278), CGPoint(x: 58, y: 294)] : [CGPoint(x: left(zone) + 38, y: 226), CGPoint(x: left(zone) + 38, y: 210)]
+        zone == 3 ? [CGPoint(x: 58, y: 278), CGPoint(x: 58, y: 294)] : [CGPoint(x: left(zone) + 78, y: 226), CGPoint(x: left(zone) + 92, y: 226)]
     }
 
     static func atDrinks(_ p: CGPoint, _ zone: Int) -> Bool { drinkSpots(zone).contains { hypot($0.x - p.x, $0.y - p.y) < 2 } }
 
     static func isDrinks(_ p: CGPoint) -> Int? {
         if isIn(Block(x: 0, y: 240, w: 50, h: 46), p) { return 3 }
-        return indoors.first { isIn(Block(x: left($0) + 17, y: 194, w: 14, h: 40), p) }
+        return isWater(p)
     }
-    static func isCoffee(_ p: CGPoint) -> Int? { indoors.first { isIn(Block(x: left($0) + 3, y: 194, w: 14, h: 40), p) } }
 
     static func isBed(_ p: CGPoint) -> Bool { isIn(Block(x: 506, y: 262, w: 52, h: 40), p) }
     /// Which row of deck chairs a point is on.
@@ -159,6 +160,7 @@ enum OfficeFunArt {
 
     /// A cup with its top left at (x, y): 6 by 8 with its outline.
     static func cup(_ m: Pixmap, _ x: Int, _ y: Int, _ kind: String, _ t: Double) {
+        if let snack = OfficeSnack(rawValue: kind) { return OfficePantryArt.snack(m, x, y, snack) }
         if kind == OfficeStore.coffee { // a red mug, steaming
             m.rect(x, y + 1, 6, 6, ink); m.rect(x + 6, y + 2, 2, 4, ink); m.rect(x + 1, y + 2, 4, 4, 0xe8505b); m.rect(x + 1, y + 2, 4, 1, 0x5a3320); m.rect(x + 6, y + 3, 1, 2, 0xe8505b)
             for i in 0 ..< 2 {

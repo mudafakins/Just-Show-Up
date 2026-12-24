@@ -107,6 +107,7 @@ final class Pixmap {
         "R": ["##.", "#.#", "##.", "#.#", "#.#"], "O": ["###", "#.#", "#.#", "#.#", "###"], "M": ["#.#", "###", "###", "#.#", "#.#"],
         "L": ["#..", "#..", "#..", "#..", "###"], "U": ["#.#", "#.#", "#.#", "#.#", "###"], "N": ["##.", "#.#", "#.#", "#.#", "#.#"],
         "G": ["###", "#..", "#.#", "#.#", "###"], "E": ["###", "#..", "##.", "#..", "###"],
+        "F": ["###", "#..", "##.", "#..", "#.."], "T": ["###", ".#.", ".#.", ".#.", ".#."], "P": ["###", "#.#", "###", "#..", "#.."],
         "B": ["##.", "#.#", "##.", "#.#", "##."], "A": [".#.", "#.#", "###", "#.#", "#.#"], "C": ["###", "#..", "#..", "#..", "###"],
         "H": ["#.#", "#.#", "###", "#.#", "#.#"],
         "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"], "3": ["###", "..#", ".##", "..#", "###"],
@@ -139,10 +140,15 @@ enum OfficePlan {
     /// Room 1's big shared table, from the room's left edge.
     static let table = Block(x: 50, y: 134, w: 172, h: 34)
     static let tableSeats = [74, 112, 160, 198]
-    /// Room 2's: two sofas facing each other, with a low table between and poufs behind it.
-    static let couches = [Block(x: 48, y: 126, w: 30, h: 60), Block(x: 194, y: 126, w: 30, h: 60)]
-    static let lowTable = Block(x: 112, y: 152, w: 48, h: 20)
-    static let poufs = [118, 154]
+    /// Room 2's, on the right: a sofa facing two armchairs, with a low table between and poufs
+    /// behind it. The left of the room is for table tennis (see OfficeZoom.swift).
+    static let couch = Block(x: 238, y: 118, w: 30, h: 60)
+    static let armchairs = [132, 170], armchairsLeft = 150
+    static let lowTable = Block(x: 184, y: 144, w: 48, h: 20)
+    static let poufs = [190, 226]
+    static let tennisTable = Block(x: 73, y: 141, w: 54, h: 49)
+    /// Where Room 1's coin stand and Room 2's four in a row stand, along the front wall.
+    static let coinStand = 165, fourTable = 160
     /// At Christmas a fireplace stands under Room 2's board.
     static let hearth = Block(x: 161, y: 72, w: 64, h: 26)
     /// The rows of deck chairs on the beach.
@@ -174,8 +180,8 @@ enum OfficePlan {
             return tableSeats.map { seat($0, table.y - 2, desk: true) } + tableSeats.map { seat($0, 180, .up) }
                 + stand([(110, 206), (166, 206), (118, 114), (30, 178), (238, 178), (200, 206)])
         case 2:
-            return [seat(66, 146, .right), seat(206, 146, .left), seat(poufs[0], 138), seat(poufs[1], 138), seat(66, 172, .right), seat(206, 172, .left)]
-                + stand([(150, 106), (186, 106), (110, 198), (166, 198), (30, 154), (238, 154)])
+            return [seat(168, armchairs[0], .right), seat(250, 138, .left), seat(poufs[0], 130), seat(poufs[1], 130), seat(168, armchairs[1], .right), seat(250, 164, .left)]
+                + stand([(140, 108), (236, 108), (30, 150), (156, 200), (34, 170), (242, 198)])
         default:
             return sofas.flatMap { s in [11, 33, 55].map { seat(s.0 + $0, s.1 + 19) } }
                 + stand([(120, 298), (398, 306), (422, 322), (38, 306), (206, 330), (358, 350), (60, 354), (546, 314), (150, 298), (238, 358)])
@@ -213,11 +219,11 @@ enum OfficePlan {
             let x = left(room)
             // The front wall, either side of the doorway, and what stands along it.
             b += [Block(x: x, y: 235, w: 120, h: 15), Block(x: x + 152, y: 235, w: 120, h: 15)]
-            b += [Block(x: x, y: 214, w: 30, h: 21), Block(x: x + (room == 1 ? 196 : 176), y: 214, w: room == 1 ? 76 : 96, h: 21)]
+            b += [Block(x: x, y: 214, w: 69, h: 21), Block(x: x + (room == 1 ? 196 : 232), y: 214, w: room == 1 ? 76 : 40, h: 21)]
         }
         let x1 = left(1), x2 = left(2)
         b += [Block(x: x1 + table.x, y: table.y, w: table.w, h: 52), Block(x: x1 + 20, y: 72, w: 52, h: 24), Block(x: x1 + 138, y: 72, w: 96, h: 26), Block(x: x1 + 238, y: 72, w: 14, h: 25)]
-        b += (couches + [lowTable]).map { Block(x: x2 + $0.x, y: $0.y, w: $0.w, h: $0.h) }
+        b += [couch, lowTable, tennisTable, Block(x: armchairsLeft, y: 114, w: 30, h: 68)].map { Block(x: x2 + $0.x, y: $0.y, w: $0.w, h: $0.h) }
         b.append(Block(x: x2 + 74, y: 72, w: 40, h: 25))
         if OfficeChristmas.isOn { b.append(Block(x: x2 + hearth.x, y: hearth.y, w: hearth.w, h: hearth.h)) }
         // The beach

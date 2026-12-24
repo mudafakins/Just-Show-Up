@@ -1,12 +1,13 @@
 import SwiftUI
 
-// Taking it easy on the beach (Room 3): a campfire, fishing, a sandcastle and swimming. There's
+// Taking it easy on the beach (Room 3): a campfire, fishing, a sandcastle, swimming, and
+// skating on the rink at Christmas (OfficePantry.swift). There's
 // fishing from the boat as well. People
 // share only "I'm doing this, at this spot" and what they have in hand; each screen draws
 // the rest.
 
 enum OfficeActivity: String, CaseIterable {
-    case fire, fish, castle, swim
+    case fire, fish, castle, swim, skate
 
     /// Where people stand for it, on the shared floor plan.
     var spots: [CGPoint] {
@@ -15,6 +16,7 @@ enum OfficeActivity: String, CaseIterable {
         case .fish: [CGPoint(x: 381, y: 386), CGPoint(x: 395, y: 390)]
         case .castle: [CGPoint(x: 455, y: 318), CGPoint(x: 505, y: 318), CGPoint(x: 463, y: 330), CGPoint(x: 497, y: 330)]
         case .swim: [CGPoint(x: 96, y: 362), CGPoint(x: 124, y: 362), CGPoint(x: 152, y: 362)]
+        case .skate: [CGPoint(x: 230, y: 316), CGPoint(x: 330, y: 316), CGPoint(x: 280, y: 342), CGPoint(x: 280, y: 290), CGPoint(x: 254, y: 330), CGPoint(x: 306, y: 330)]
         }
     }
 
@@ -30,6 +32,7 @@ enum OfficeActivity: String, CaseIterable {
         case .castle: OfficePlan.isIn(.init(x: 461, y: 288, w: 38, h: 35), p)
         case .fish: room == 0 ? OfficePlan.isSea(p) : OfficePlan.isPier(p)
         case .swim: room != 0 && OfficePlan.isSea(p)
+        case .skate: OfficeRink.isOn(p)
         }
     }
 
@@ -39,6 +42,7 @@ enum OfficeActivity: String, CaseIterable {
         case .fish: "Click to go fishing"
         case .castle: "Click to help build the \(Self.castleName)"
         case .swim: "Click to go for a swim"
+        case .skate: "Click to go skating"
         }
     }
 }
@@ -48,7 +52,7 @@ struct OfficeDoing: Equatable {
     var act: OfficeActivity
     var spot: CGPoint
     var arrived = false
-    /// "toast", "eat0" to "eat2", "wait", "bite", "got0" to "got7", "build", "splash".
+    /// "toast", "eat0" to "eat2", "wait", "bite", "got0" to "got7", "build", "splash", "spin".
     var item: String?, itemN = 0, itemSince = 0.0
     var biteAt = 0.0
 }
@@ -58,8 +62,8 @@ extension OfficePlan {
     // older versions may still place someone, so standing there stays allowed.
     static let free: [Bool] = {
         let things = [Block(x: 86, y: 279, w: 20, h: 7), Block(x: 352, y: 324, w: 22, h: 6), Block(x: 148, y: 320, w: 20, h: 8), Block(x: 466, y: 314, w: 28, h: 8), // snowman, music, fire, castle
-                      Block(x: 512, y: 294, w: 40, h: 7), Block(x: 356, y: 291, w: 26, h: 5), Block(x: 228, y: 303, w: 104, h: 5), // hammock, signpost, net
-                      Block(x: left(1) + 63, y: 227, w: 10, h: 4), Block(x: left(2) + 69, y: 226, w: 38, h: 5)] // coin, four in a row
+                      Block(x: 512, y: 294, w: 40, h: 7), Block(x: 356, y: 291, w: 26, h: 5), // hammock, signpost
+                      Block(x: left(1) + coinStand + 2, y: 227, w: 10, h: 4), Block(x: left(2) + fourTable + 3, y: 226, w: 38, h: 5)] // coin, four in a row
             + (OfficeChristmas.isOn ? [Block(x: 187, y: 280, w: 18, h: 7)] : [])
         return open.indices.map { i in
             let x = i % cols * cell + 2, y = i / cols * cell + 2
@@ -77,7 +81,7 @@ extension OfficeStore {
         guard let me = myID() else { return }
         if let d = doing, d.act == act {
             // Already at it: clicking the thing itself carries on.
-            switch act { case .castle: build(); case .swim: splash(); case .fish: pull(); case .fire: if d.item == "toast" { eat() } else if d.item == nil { toast() } }
+            switch act { case .castle: build(); case .swim: splash(); case .skate: spin(); case .fish: pull(); case .fire: if d.item == "toast" { eat() } else if d.item == nil { toast() } }
             return
         }
         if myRoom == 0 { // over the side, from where I sit
@@ -105,6 +109,7 @@ extension OfficeStore {
         case .fire: CGPoint(x: d.spot.x, y: 354)
         case .fish: CGPoint(x: 388, y: 350)
         case .swim: CGPoint(x: d.spot.x, y: 350)
+        case .skate: CGPoint(x: d.spot.x < OfficeRink.middle.x ? 206 : 354, y: 340)
         }
         if let p = OfficePlan.nearestOpen(away) { walkMe(to: p) }
     }
@@ -155,6 +160,13 @@ extension OfficeStore {
         OfficeSounds.splash()
     }
 
+    /// A pirouette on the ice.
+    func spin() {
+        guard doing?.act == .skate, doing?.arrived == true, doing?.item != "spin" || held > 1.4 else { return }
+        hold("spin")
+        OfficeSounds.glide()
+    }
+
     func build() {
         guard doing?.act == .castle, doing?.arrived == true, doing?.item != "build" || held > 0.6 else { return }
         let t = clock.timeIntervalSinceReferenceDate, now = castle(t)
@@ -198,6 +210,7 @@ extension OfficeStore {
             case .fish: cast()
             case .castle: build()
             case .swim: splash()
+            case .skate: OfficeSounds.glide()
             }
             return
         }
@@ -214,7 +227,7 @@ extension OfficeStore {
 
     /// Someone as they should be drawn: in the water, on the jetty, on a log.
     func staged(_ w: Walker, _ t: Double) -> Walker {
-        if let playing = onCourt(w, t) { return playing }
+        if let playing = atTable(w) { return playing }
         guard w.person.room == 0, w.isSeated else { return posed(w, t) }
         // In the boat, up and down with it.
         var out = w
@@ -237,18 +250,25 @@ extension OfficeStore {
             case .castle: out.facing = w.position.x < middle ? .right : .left
             case .fish: out.facing = w.position.x < middle ? .left : .right
             case .swim: out.facing = .down
+            case .skate:
+                out.facing = OfficeRink.skater(i, t).goesRight ? .right : .left
+                out.isWalking = true
+                out.walked = t * 8 // long strides
+                if e.item == "spin", t - e.itemSince < 1.4 { out.facing = [OfficeFacing.down, .right, .up, .left][Int((t - e.itemSince) * 11) % 4]; out.isWalking = false }
             }
-        } else if let left = e.left, t - left.at < 0.4, t >= left.at {
+        } else if let left = e.left, t - left.at < Self.back(left.by), t >= left.at {
             // Back up on the sand.
-            let q = 1 - (t - left.at) / 0.4
+            let q = 1 - (t - left.at) / Self.back(left.by)
             out.position = CGPoint(x: w.position.x + left.by.x * q, y: w.position.y + left.by.y * q)
         }
         return out
     }
 
+    private static func back(_ by: CGPoint) -> Double { 0.4 + max(0, hypot(by.x, by.y) - 50) / 150 }
     private func offset(_ act: OfficeActivity, _ i: Int, _ t: Double) -> CGPoint {
         switch act {
         case .swim: CGPoint(x: Double(i - 1) * 26 + 6 * sin(t * 0.5 + Double(i) * 2), y: 44 + 1.2 * sin(t * 1.6 + Double(i)))
+        case .skate: { let at = OfficeRink.skater(i, t).at, from = act.spots[i]; return CGPoint(x: at.x - from.x, y: at.y - from.y) }()
         default: .zero
         }
     }
@@ -293,6 +313,7 @@ extension OfficeStore {
         case .swim:
             if t - e.actSince > 0.55 { OfficeRelaxArt.ripple(m, x, y - 12, t) }
             if item == "splash", age < 0.9 { OfficeRelaxArt.splash(m, x, y - 14, age) }
+        case .skate: if t - e.actSince > 0.6 { OfficeRink.skates(m, x, y, i: act.spots.firstIndex { hypot($0.x - (walkers[w.person.id]?.position.x ?? 0), $0.y - (walkers[w.person.id]?.position.y ?? 0)) < 2 } ?? 0, t) }
         }
     }
 
@@ -325,6 +346,8 @@ struct OfficeDoingBar: View {
                     OfficeChoice(emoji: OfficeChristmas.isOn ? "⛄️" : "🏖️", text: OfficeChristmas.isOn ? "Add some snow" : "Add some sand") { office.build() }
                 case .swim:
                     OfficeChoice(emoji: "💦", text: "Splash") { office.splash() }
+                case .skate:
+                    OfficeChoice(emoji: "⛸️", text: "Spin") { office.spin() }
                 }
                 Button { office.stopDoing() } label: {
                     Text(doing.act == .swim ? "Get out" : "Stop").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())

@@ -28,15 +28,15 @@ enum PetKind: String, CaseIterable, Hashable {
         func rooms(_ all: [(Int, Double, Double, Double)]) -> [Haunt] { all.map { Haunt(point: CGPoint(x: Double(OfficePlan.left($0.0)) + $0.1, y: $0.2), lift: $0.3) } }
         switch kind {
         case .dog:
-            return rooms([(1, 170, 220, 0), (1, 30, 150, 0), (1, 242, 118, 0), (2, 136, 214, 0), (2, 30, 154, 0), (2, 150, 114, 0)])
+            return rooms([(1, 170, 220, 0), (1, 30, 150, 0), (1, 242, 118, 0), (2, 142, 214, 0), (2, 30, 154, 0), (2, 142, 114, 0)])
                 + [(110, 302), (206, 346), (358, 346), (418, 306), (544, 314), (120, 354)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
         case .cat: // mostly on top of things
             // The paper cabinets, the plotter, and Room 2's low table.
-            return rooms([(1, 158, 102, 26), (1, 214, 102, 26), (1, 46, 100, 35), (1, 100, 206, 0), (2, 136, 176, 14), (2, 126, 176, 14), (2, 160, 214, 0)]) + [Haunt(point: CGPoint(x: 398, y: 314)), Haunt(point: CGPoint(x: 118, y: 306))]
+            return rooms([(1, 158, 102, 26), (1, 214, 102, 26), (1, 46, 100, 35), (1, 100, 206, 0), (2, 216, 168, 14), (2, 202, 168, 14), (2, 146, 214, 0)]) + [Haunt(point: CGPoint(x: 398, y: 314)), Haunt(point: CGPoint(x: 118, y: 306))]
         case .penguin:
-            return rooms([(1, 154, 214, 0), (2, 126, 110, 0)]) + [(440, 310), (38, 310), (358, 354), (206, 322), (530, 310), (170, 298)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
+            return rooms([(1, 154, 214, 0), (2, 140, 114, 0)]) + [(440, 310), (38, 310), (358, 354), (206, 322), (530, 310), (170, 298)].map { Haunt(point: CGPoint(x: $0.0, y: $0.1)) }
         case .parrot: // the hoop, shelves, the arcade, the drinks hut, the music player, the signpost and the snowman
-            return rooms([(1, 90, 102, 66), (1, 212, 232, 37), (2, 94, 99, 40), (2, 196, 232, 37), (2, 222, 232, 37)])
+            return rooms([(1, 90, 102, 66), (1, 212, 232, 37), (2, 94, 99, 40), (2, 57, 232, 52), (2, 14, 232, 48)])
                 + [Haunt(point: CGPoint(x: 26, y: 286), lift: 44), Haunt(point: CGPoint(x: 363, y: 331), lift: 35), Haunt(point: CGPoint(x: 369, y: 297), lift: 34)]
                 + (OfficeChristmas.isOn ? [Haunt(point: CGPoint(x: 96, y: 286), lift: 34)] : [])
         case .ray: return []

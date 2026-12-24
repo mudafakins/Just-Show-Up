@@ -279,7 +279,7 @@ extension AppDelegate {
 #if DEBUG
 extension AppDelegate {
     /// `--games-selftest <folder>`: opens the panel and the Games window, flips the coin,
-    /// plays tennis against the computer, saves pictures and quits.
+    /// plays table tennis against the computer, saves pictures and quits.
     /// Fakes a room with two teammates, raises hands in order, snaps the panel, then
     /// checks that talking for a moment lowers my hand and a short "mm-hm" doesn't.
     @MainActor func runHandsSelfTestIfAsked() {
@@ -347,17 +347,20 @@ extension AppDelegate {
             office.myID = { me }
             office.roster = { [(me, "Prady", 0xff5c8a, 0), (bot, "Akshat", 0x4d8dff, 1)].map { p in
                 var one = OfficePerson(id: p.0, name: p.1, shirt: p.2, room: 1)
-                if office.screen == .game(.tennis, 3) { one.room = 3; one.target = OfficeGame.tennis.spots(3)[p.3] }
+                if office.screen == .arcade || office.screen == .game(.four, 2) || office.screen == .game(.darts, 2) { one.room = 2 }
+                if office.isAtTableTennis { one.room = 2; one.target = OfficeGame.tableTennis.spots(2)[p.3] }
                 return one
             } }
             office.send = { _ in }
             office.sayHi = {}
-            // A teammate's flip opens the office by itself.
+            // A teammate's flip opens the office by itself, but never moves my view.
             office.step(now: Date())
             games.receive(try! JSONEncoder().encode(GameMessage(t: .coin, heads: true, flip: "test")), from: bot)
-            print("GAMES-SELFTEST a teammate's flip: window \(OfficeWindow.shared.nsWindow?.isVisible == true) screen \(String(describing: office.screen))")
-            try? await Task.sleep(for: .seconds(GameStore.flipDuration + 4.6))
-            print("GAMES-SELFTEST and it closes again: \(office.screen == nil)")
+            print("GAMES-SELFTEST a teammate's flip: window \(OfficeWindow.shared.nsWindow?.isVisible == true) screen \(String(describing: office.screen)) invite \(office.coinInvite ?? "none")")
+            try? await Task.sleep(for: .seconds(0.5))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("coin-note.png"))
+            try? await Task.sleep(for: .seconds(GameStore.flipDuration))
+            print("GAMES-SELFTEST and the note goes again: \(office.coinInvite == nil && office.screen == nil)")
             team.showOffice()
             office.screen = .game(.coin, 1)
             try? await Task.sleep(for: .seconds(0.5))
@@ -378,48 +381,113 @@ extension AppDelegate {
             }
             print("GAMES-SELFTEST coin faces: \(mismatches) mismatches in 200")
 
-            // Tennis against each computer level, with a pretend me who runs to the
-            // ball, swings and sometimes lobs.
-            office.screen = .game(.tennis, 3)
-            let tennis = games.tennis
-            games.isInRoom = { false }
-            let player = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
-                MainActor.assumeIsolated {
-                    let b = tennis.ball
-                    tennis.pointer(at: CourtPoint(x: b.x - 0.06, y: min(b.y, -0.1), z: 0))
-                    let near = hypot(b.x - (tennis.posA.x + 0.06), b.y - tennis.posA.y) < 0.13
-                    if near || (tennis.phase == .serving && tennis.server == me && Int.random(in: 0 ..< 50) == 0) {
-                        tennis.swing(lob: Int.random(in: 0 ..< 5) == 0)
-                    }
-                }
+            // Gliding in and out
+            office.screen = nil; try? await Task.sleep(for: .seconds(0.8))
+            office.screen = .game(.darts, 2)
+            for at in [0.2, 0.35] { try? await Task.sleep(for: .seconds(at == 0.2 ? 0.2 : 0.15)); await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("glide-\(Int(at * 100)).png")) }
+            try? await Task.sleep(for: .seconds(0.6))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("darts-close.png"))
+            for (name, one) in [("arcade", OfficeScreen.arcade), ("four", .game(.four, 2)), ("board", .board(1)), ("table-empty", .game(.tableTennis, 2))] {
+                office.screen = one; try? await Task.sleep(for: .seconds(0.9))
+                await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent(name + "-close.png"))
             }
+
+            // Table tennis against each computer level, with a pretend me who follows the ball.
+            office.screen = .game(.tableTennis, 2)
+            let game = games.tableTennis
+            games.isInRoom = { false }
+            /// Follows the ball and hits it when it's there, a little off each time.
+            var off = 0.0, wasSwinging = false, wasFar = true, misses = false
+            @MainActor func playOn() {
+                let b = game.ball
+                game.pointer(at: PongPoint(x: b.x + off, y: min(b.y, -0.05), z: 0))
+                let swinging = game.swingStart(me).map { TableTennisGame.time().timeIntervalSince($0) < Pong.swingTime } ?? false
+                if wasSwinging, !swinging { off = Double.random(in: -0.12 ... 0.12) }
+                wasSwinging = swinging
+                if game.phase == .serving, game.server == me, Int.random(in: 0 ..< 40) == 0 { game.swing() }
+                if b.y > Pong.net { wasFar = true } else if wasFar { wasFar = false; misses = Int.random(in: 0 ..< 6) == 0 } // like a person
+                if game.phase == .playing, !misses, b.y < 0.18, hypot(b.x - game.posA.x, b.y - game.posA.y) < 0.18 { game.swing() }
+            }
+            let player = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in MainActor.assumeIsolated { playOn() } }
             RunLoop.main.add(player, forMode: .common)
             for level in ComputerLevel.allCases {
-                if tennis.isPlayer { tennis.leaveTable() }
-                tennis.playComputer(level)
-                try? await Task.sleep(for: .seconds(level == .medium ? 4 : 20))
-                if level == .medium {
-                    await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis.png"))
-                    try? await Task.sleep(for: .seconds(16))
+                if game.isPlayer { game.leaveTable() }
+                game.playComputer(level)
+                try? await Task.sleep(for: .seconds(4.3))
+                await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("table-\(level.rawValue).png"))
+            }
+            // Whole matches, with the clock running fast.
+            var ahead = 0.0
+            let sounds = OfficeSounds.isOn
+            OfficeSounds.isOn = false
+            let from = Date()
+            TableTennisGame.time = { from.addingTimeInterval(ahead) }
+            for level in ComputerLevel.allCases {
+                var points = 0, mine = 0, over = 0, won = 0, serves = 0, badServes = 0, longest = 0, seconds = 0.0
+                for _ in 0 ..< 4 {
+                    if game.isPlayer { game.leaveTable() }
+                    game.playComputer(level)
+                    var far = false, rally = 0, before = (game.phase, 0)
+                    for _ in 0 ..< 60 * 400 where game.phase != .over {
+                        ahead += 1.0 / 60; seconds += 1.0 / 60; playOn(); game.step()
+                        if game.phase == .playing { if before.0 != .playing { serves += 1; far = game.server != me; rally = 0 }; if (game.ball.y > Pong.net) != far { far.toggle(); rally += 1; over += 1; longest = max(longest, rally) } }
+                        let total = game.scoreA + game.scoreB
+                        if total > before.1, rally == 0 { badServes += 1 }
+                        before = (game.phase, total)
+                    }
+                    points += game.scoreA + game.scoreB; mine += game.scoreA; if game.winner == me { won += 1 }
                 }
-                print("GAMES-SELFTEST tennis vs \(level.rawValue) after 20 s: phase=\(tennis.phase.rawValue) me \(tennis.scoreA) : \(tennis.scoreB) computer")
+                print(String(format: "GAMES-SELFTEST four matches, %@: I won %d, %d of %d points, over the net %.1f times a point (longest %d), %d serves, %d of them bad, %.0f s a match", level.rawValue, won, mine, points, Double(over) / Double(max(1, points)), longest, serves, badServes, seconds / 4))
             }
-            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("tennis-later.png"))
-            if let image = office.picture(now: Date()) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("room-tennis.png")) }
-            // Two people: I'm on side B, so my court is drawn turned round.
-            if tennis.isPlayer { tennis.leaveTable() }
-            tennis.a = bot
-            tennis.b = me
-            tennis.phase = .playing
-            print("GAMES-SELFTEST tennis as side B: viewFromB=\(tennis.viewFromB)")
-            if let image = PixelTennis.render(tennis, now: Date()) {
-                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
-                    .write(to: folder.appendingPathComponent("tennis-side-b.png"))
-                print("GAMES-SELFTEST tennis side B drew without crashing")
+            // Two people on two computers: two copies of the game, talking the way the app does,
+            // some of the quick updates lost on the way.
+            do {
+                let ids = [UUID(), UUID(), UUID()], stores = [GameStore(), GameStore(), GameStore()] // the third watches
+                for (n, s) in stores.enumerated() {
+                    s.myID = { ids[n] }; s.isInRoom = { true }; s.roomPeers = { Set(ids).subtracting([ids[n]]) }
+                    s.send = { m, reliable in
+                        guard reliable || Int.random(in: 0 ..< 10) > 0 else { return }
+                        let data = try! JSONEncoder().encode(m)
+                        for (k, other) in stores.enumerated() where k != n { other.receive(data, from: ids[n]) }
+                    }
+                }
+                let one = stores[0].tableTennis, two = stores[1].tableTennis, watcher = stores[2].tableTennis
+                one.play(); two.play()
+                var apart = 0, seconds = 0.0, wasOn = [true, true], skip = [false, false]
+                for _ in 0 ..< 60 * 600 where one.phase != .over {
+                    ahead += 1.0 / 60; seconds += 1.0 / 60
+                    for (n, g) in [one, two].enumerated() {
+                        let b = g.ballNow(TableTennisGame.time()), mine = n == 0 ? b.y < Pong.net : b.y > Pong.net, end = n == 0 ? min(b.y, -0.05) : max(b.y, Pong.length + 0.05)
+                        if mine, !wasOn[n] { skip[n] = Int.random(in: 0 ..< 6) == 0 }
+                        wasOn[n] = mine
+                        g.pointer(at: PongPoint(x: b.x, y: end, z: 0))
+                        if g.phase == .serving, g.server == ids[n], Int.random(in: 0 ..< 40) == 0 { g.swing() }
+                        if g.phase == .playing, !skip[n], n == 0 ? b.y < 0.15 : b.y > Pong.length - 0.15 { g.swing() }
+                    }
+                    for g in [one, two, watcher] { g.step() }
+                    if one.scoreA != two.scoreA || one.scoreB != two.scoreB || one.scoreA != watcher.scoreA { apart += 1 }
+                }
+                print("GAMES-SELFTEST two people: \(one.scoreA) : \(one.scoreB) in \(Int(seconds)) s, over on all three \([one, two, watcher].allSatisfy { $0.phase == .over && $0.winner == one.winner }), scores apart \(apart) times, side B sees it turned \(two.viewFromB && !one.viewFromB && !watcher.viewFromB)")
+                two.playAgain(); print("GAMES-SELFTEST play again from side B: \(one.phase == .serving && two.phase == .serving && one.scoreA == 0)")
+                two.leaveTable(); print("GAMES-SELFTEST one leaves, the other wins: \(one.b == nil && watcher.b == nil && one.phase == .over && one.winner == ids[0])")
+                one.leaveTable()
             }
+            TableTennisGame.time = { Date() }
+            OfficeSounds.isOn = sounds
+            if game.isPlayer { game.leaveTable() }; game.playComputer(.easy); try? await Task.sleep(for: .seconds(1))
+            if let image = office.picture(now: Date()) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("room-table.png")) }
+            // Two people: I'm on side B, so the table is drawn turned round.
+            player.invalidate()
+            if game.isPlayer { game.leaveTable() }
+            game.a = bot
+            game.b = me
+            game.phase = .playing
+            try? await Task.sleep(for: .seconds(0.5))
+            await snap(OfficeWindow.shared.nsWindow, to: folder.appendingPathComponent("table-side-b.png"))
+            print("GAMES-SELFTEST as side B: viewFromB=\(game.viewFromB)")
             print("GAMES-SELFTEST open before closing: \(String(describing: office.screen)) window \(OfficeWindow.shared.nsWindow?.isVisible == true)")
             office.screen = nil
-            print("GAMES-SELFTEST closing it leaves the court: \(!tennis.isPlayer)")
+            print("GAMES-SELFTEST closing it leaves the table: \(!game.isPlayer)")
             exit(0)
         }
     }
@@ -575,14 +643,20 @@ extension AppDelegate {
             let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2))
             fun("the balls lie on open floor", (1 ... 3).allSatisfy { OfficePlan.isOpen(OfficePlan.ballHome($0)) && OfficePlan.room(at: OfficePlan.ballHome($0)) == $0 && OfficePlan.isFree(OfficePlan.ballHome($0)) })
             fun("drinks can be reached", (1 ... 3).allSatisfy { z in OfficePlan.drinkSpots(z).allSatisfy { OfficePlan.isOpen($0) && OfficePlan.room(at: $0) == z } })
-            office.click(CGPoint(x: l2 + 24, y: 212)); both(1)
+            office.click(CGPoint(x: l2 + 35, y: 200)); both(1)
             fun("the water in a room I'm not in does nothing", joins.isEmpty && people[0].room == 1 && office.myDrink == nil)
-            office.click(CGPoint(x: l1 + 24, y: 212)); both(9)
+            office.click(CGPoint(x: l1 + 35, y: 200)); both(9)
             fun("I walk over and get water; my teammate sees the cup", office.myDrink == "water" && mate.walkers[id(1)]?.person.drink == "water" && OfficePlan.atDrinks(office.walkers[id(1)]!.position, 1))
             both(OfficeStore.drinkSeconds)
             fun("the cup is finished in the end", office.myDrink == nil)
-            office.click(CGPoint(x: l1 + 10, y: 212)); both(5)
+            office.click(CGPoint(x: l1 + 14, y: 200)); both(0.6)
+            do { office.hourOverride = 12; if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("pantry.png")) }; office.hourOverride = nil }
+            both(4.4)
             fun("a coffee from the machine, seen by my teammate", office.myDrink == "mug" && mate.walkers[id(1)]?.person.drink == "mug")
+            for (y, snack) in [(186.0, "chips"), (196, "cookies"), (207, "popcorn")] {
+                office.click(CGPoint(x: l1 + 56, y: y)); both(5)
+                fun("\(snack) from the rack, seen by my teammate", office.myDrink == snack && mate.walkers[id(1)]?.person.drink == snack)
+            }
 
             office.click(CGPoint(x: l1 + 108, y: 213)); both(8)
             fun("I pick up the ball on both screens", office.isHoldingBall && mate.balls[1].holder == id(1) && mine == 1)
@@ -590,8 +664,8 @@ extension AppDelegate {
             fun("pointing at a teammate offers a throw", office.thing(at: CGPoint(x: him.x, y: him.y - 12)) == .person(id(2)))
             office.click(CGPoint(x: him.x, y: him.y - 12)); both(3)
             fun("thrown to my teammate", !office.isHoldingBall && mate.isHoldingBall && office.balls[1].holder == id(2))
-            mate.click(CGPoint(x: l1 + 176, y: 214)); both(3)
-            fun("kicked onto the floor, same place on both", office.balls[1].holder == nil && office.balls[1].rest == mate.balls[1].rest && hypot(office.balls[1].rest.x - l1 - 176, office.balls[1].rest.y - 214) < 5)
+            mate.click(CGPoint(x: l1 + 150, y: 208)); both(3)
+            fun("kicked onto the floor, same place on both", office.balls[1].holder == nil && office.balls[1].rest == mate.balls[1].rest && hypot(office.balls[1].rest.x - l1 - 150, office.balls[1].rest.y - 208) < 5)
             // Both grab it before either hears of the other.
             var held: [(OfficeStore, OfficeSignal)] = []
             office.send = { held.append((mate, wire($0))) }
@@ -881,43 +955,50 @@ extension AppDelegate {
             // The games in the rooms.
             people[0].room = 1; people[1].room = 1; both(11); joins = []
             fun("every game can be reached in every room", (1 ... 3).allSatisfy { room in OfficeGame.all(in: room).allSatisfy { $0.spots(room).allSatisfy { OfficePlan.isFree($0) && OfficePlan.room(at: $0) == room } } })
-            click(office, 280, 330); both(3); fun("a court in a room I'm not in does nothing", office.screen == nil && joins.isEmpty)
-            for (game, room, x, y) in [(OfficeGame.coin, 1, l1 + 68.0, 215.0), (.tennis, 3, 280, 330)] {
+            click(office, l2 + 100, 160); both(3); fun("a table in a room I'm not in does nothing", office.screen == nil && joins.isEmpty)
+            for (game, room, x, y) in [(OfficeGame.coin, 1, l1 + 172.0, 215.0), (OfficeGame.tableTennis, 2, l2 + 100.0, 160.0)] {
                 people[0].room = room; people[1].room = room; both(11)
                 click(office, x, y); both(0.2); click(mate, x, y); both(8)
                 fun("I walk to the \(game.title.lowercased()) and it opens, my teammate takes another place", office.screen == .game(game, room) && mate.screen == .game(game, room) && office.myTarget != mate.myTarget)
                 office.screen = nil; mate.screen = nil
             }
-            office.screen = .game(.tennis, 3); people[0].room = 2; both(3); fun("leaving the room closes the game", office.screen == nil)
-            // The small pop-ups: beside their thing, not over it, and wholly in the picture.
-            let area = CGSize(width: 936, height: 720), k = area.width / Double(IslandScenery.width)
-            let badly = ([.board(1), .board(2), .arcade, .game(.coin, 1), .game(.four, 2), .game(.darts, 2), .game(.tennis, 3)] as [OfficeScreen]).filter { one in
-                let at = OfficeScreenView.place(one, OfficeScreenView.size(one), in: area), r = OfficeScreenView.thing(one)
-                let its = CGRect(x: (r.minX + Double(IslandScenery.left)) * k, y: (r.minY + Double(IslandScenery.top)) * k, width: r.width * k, height: r.height * k), over = at.intersection(its)
-                return !CGRect(origin: .zero, size: area).contains(at) || (!over.isNull && over.width * over.height > its.width * its.height * 0.2) || max(its.minX - at.maxX, at.minX - its.maxX) > 12
+            office.screen = .game(.tableTennis, 2); people[0].room = 1; both(3); fun("leaving the room closes the game", office.screen == nil)
+            // The zoom: all of each thing is in view, and big.
+            let places = ([.board(1), .board(2), .arcade, .game(.coin, 1), .game(.four, 2), .game(.darts, 2), .game(.tableTennis, 2)] as [OfficeScreen])
+            let badly = places.filter { one in
+                var camera = OfficeCamera(); camera.go(to: one, 1000, atOnce: false)
+                let begin = camera.view(1000), end = camera.view(1001), r = OfficeCamera.place(OfficeCamera.thing(one), in: end, width: 624)
+                let whole = CGRect(x: 0, y: 0, width: 624, height: 480).contains(r) && (one == .game(.coin, 1) || r.height > 300 || r.width > 380)
+                camera.go(to: nil, 1001, atOnce: false)
+                return begin != OfficeCamera.whole || !whole || camera.view(1002) != OfficeCamera.whole || camera.nearness(1002) != 0 || abs(end.width / end.height - 1.3) > 0.001
             }
-            fun("every pop-up is right beside its thing, inside the picture \(badly)", badly.isEmpty)
+            fun("the view glides to every game and back, and all of it fits \(badly)", badly.isEmpty)
             people[0].room = 1; people[1].room = 1; both(11)
-            office.screen = .board(1); click(office, l1 + 140, 215); both(4)
-            fun("a click beside a pop-up closes it and walks me there", office.screen == nil && office.walkers[id(1)].map { hypot($0.position.x - l1 - 140, $0.position.y - 215) < 8 } == true)
+            office.screen = .board(1); let stood = office.walkers[id(1)]!.position; click(office, l1 + 140, 215); both(4)
+            fun("a click beside it only zooms out", office.screen == nil && office.walkers[id(1)]!.position == stood)
+            office.screen = .board(1); people[1].talking = true; people[2].room = 1; people[2].hand = true; both(0.3)
+            fun("zoomed in, I'm told who talks or has a hand up", office.heardNow.contains(OfficeHeard(name: "Akshat", hand: false)) && office.heardNow.contains(OfficeHeard(name: "Shazz", hand: true)) && !office.heardNow.contains { $0.name == "Me" })
+            people[1].talking = false; people[2].hand = false
             office.screen = .board(1)
-            fun("so does walking off with the keys, and Esc", office.popupKey(123, down: true, again: false, walk: .left) && office.screen == nil)
+            fun("so does walking off with the keys, and Esc", office.zoomKey(123, down: true, again: false, walk: .left) && office.screen == nil)
             office.key(.left, down: false); both(1)
-            office.screen = .board(1); fun("Esc closes", office.popupKey(53, down: true, again: false, walk: nil) && office.screen == nil)
-            // On the court: I'm at the near end on my own screen, whichever side I play.
-            people[0].room = 3; people[1].room = 3; both(12); joins = []
-            office.screen = .game(.tennis, 3)
-            let table = office.games!, tennis = table.tennis, asked = table.myID
+            office.screen = .board(1); fun("Esc closes", office.zoomKey(53, down: true, again: false, walk: nil) && office.screen == nil)
+            // At the table: I'm at the near end on my own screen, whichever side I play.
+            people[0].room = 2; people[1].room = 2; both(12); joins = []
+            office.screen = .game(.tableTennis, 2)
+            let table = office.games!, pong = table.tableTennis, asked = table.myID
             table.myID = { id(1) }
-            tennis.a = id(1); tennis.b = id(2); tennis.phase = .serving; both(0.2)
-            @MainActor func onCourt(_ who: Int) -> CGPoint { office.walkers[id(who)].flatMap { office.onCourt($0, 0) }?.position ?? .zero }
-            let nearA = onCourt(1), farA = onCourt(2)
-            tennis.a = id(2); tennis.b = id(1)
-            let nearB = onCourt(1), farB = onCourt(2)
-            fun("players are on the real court, me nearest", nearA.y > 340 && nearB.y > 340 && farA.y < 290 && farB.y < 290 && farA.y > 250)
-            click(office, 206, 330); both(0.3); fun("a stray click doesn't end the match", office.screen == .game(.tennis, 3) && tennis.isPlayer)
-            office.screen = nil; both(0.3); fun("closing it leaves the court", !tennis.isPlayer && onCourt(1) == .zero)
-            tennis.a = nil; tennis.b = nil; tennis.phase = .lobby
+            pong.a = id(1); pong.b = id(2); pong.phase = .serving; both(0.2)
+            @MainActor func atTable(_ who: Int) -> CGPoint { office.walkers[id(who)].flatMap { office.atTable($0) }?.position ?? .zero }
+            let nearA = atTable(1), farA = atTable(2)
+            pong.a = id(2); pong.b = id(1)
+            let nearB = atTable(1), farB = atTable(2)
+            fun("players are at the real table, me nearest", nearA.y > 190 && nearB.y > 190 && farA.y < 140 && farB.y < 140 && farA.y > 100)
+            let there = OfficeTable.over(OfficeTable.point(PongPoint(x: 0.3, y: 0.4, z: 0), flipped: true), flipped: true)
+            fun("the pointer finds the same place on the table", abs(there.x - 0.3) < 0.001 && abs(there.y - 0.4) < 0.001)
+            click(office, 206, 330); both(0.3); fun("a stray click doesn't end the match", office.screen == .game(.tableTennis, 2) && pong.isPlayer)
+            office.screen = nil; both(0.3); fun("closing it leaves the table", !pong.isPlayer && atTable(1) == .zero)
+            pong.a = nil; pong.b = nil; pong.phase = .lobby
             table.myID = asked
             fun("and none of it joined a call", joins.isEmpty)
 
@@ -983,6 +1064,15 @@ extension AppDelegate {
             fun("nonsense about the castle ignored", office.castle(now.timeIntervalSinceReferenceDate).level == 1)
             both(OfficeActivity.castleFades + 2); fun("left alone, it wears away", office.castle(now.timeIntervalSinceReferenceDate).level == 0)
 
+            reach(.skate)
+            @MainActor func skater(_ s: OfficeStore, _ who: Int) -> CGPoint { s.staged(s.walkers[id(who)]!, now.timeIntervalSinceReferenceDate).position }
+            let first = skater(office, 1); both(1)
+            fun("skating round, in the same place on both screens", acts(office, 1) == .skate && acts(mate, 1) == .skate && skater(office, 1) == skater(mate, 1) && skater(office, 2) == skater(mate, 2) && hypot(skater(office, 1).x - first.x, skater(office, 1).y - first.y) > 8)
+            fun("always on the ice", (0 ..< 6).allSatisfy { i in (0 ..< 600).allSatisfy { OfficeRink.isOn(OfficeRink.skater(i, Double($0) * 0.3).at) } })
+            office.spin(); both(0.3); fun("a spin is seen by both", mate.effects[id(1)]?.item == "spin"); portrait("skate")
+            office.click(CGPoint(x: 206, y: 330)); both(6); mate.stopDoing(); both(4)
+            fun("a click elsewhere stops it", office.doing == nil && acts(mate, 1) == nil && acts(office, 2) == nil && hypot(office.walkers[id(1)]!.position.x - 206, office.walkers[id(1)]!.position.y - 330) < 4)
+
             reach(.swim)
             fun("in the water, on both screens", office.isSwimming(id(1), now.timeIntervalSinceReferenceDate) && office.isSwimming(id(2), now.timeIntervalSinceReferenceDate) && acts(mate, 1) == .swim && mate.isSwimming(id(1), now.timeIntervalSinceReferenceDate))
             office.splash(); both(0.3); fun("a splash is seen by both", mate.effects[id(1)]?.item == "splash"); portrait("swim")
@@ -1018,7 +1108,7 @@ extension AppDelegate {
             office.click(CGPoint(x: 135, y: 215)); mate.click(CGPoint(x: 162, y: 215)); both(9)
             for i in [3, 4, 5] { people[i].reactN += 1 }
             office.react(.five); both(0.5)
-            office.hover(CGPoint(x: l1 + 24, y: 212))
+            office.hover(CGPoint(x: l1 + 35, y: 200))
             do {
                 office.hourOverride = 12
                 if let image = office.picture(now: now) {
@@ -1145,7 +1235,7 @@ extension AppDelegate {
                 people[7].lie = false
                 busy(7, .fire, 3, ["toast"]); people[7].itemN = tick / 4; if tick % 4 == 3 { people[7].item = "eat1" }
                 busy(8, .fish, 1, ["wait", "wait", "bite", "got\(tick % 8)"]); people[8].target = nil; if tick % 4 == 1 { people[8].itemN = tick - 1 }
-                busy(6, .swim, 2, ["splash", "x", "x"])
+                busy(6, .skate, 1, ["x", "x", "spin"]); people[3].drink = "popcorn"
                 if tick % 6 == 0, office.castle(Date().timeIntervalSinceReferenceDate).level < 9 {
                     let r = office.play.records["castle"], t = Date().timeIntervalSinceReferenceDate
                     if t - (r?.v[1] ?? 0) > 8 { office.receive(OfficeSignal(kind: "set", from: id(8), record: OfficeRecord(key: "castle", n: (r?.n ?? 0) + 1, by: id(8), v: [Double(office.castle(t).level + 1), t], who: nil))) }
@@ -1189,7 +1279,7 @@ extension AppDelegate {
                 if let image = office.picture(now: now) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png")) }
                 office.hourOverride = nil
             }
-            let l1 = Double(OfficePlan.left(1)), l2 = Double(OfficePlan.left(2))
+            let l2 = Double(OfficePlan.left(2))
             both(1)
 
             // Four in a row: the rules first, against a slow and simple count.
@@ -1213,7 +1303,7 @@ extension AppDelegate {
             }
             check("every game and tree can be reached", unreached == 0)
             people[0].room = 2; people[1].room = 2; both(11)
-            click(office, l2 + 88, 200); both(0.3); click(mate, l2 + 88, 200); both(8)
+            click(office, l2 + 182, 200); both(0.3); click(mate, l2 + 182, 200); both(8)
             check("we both walk to the table and it opens", office.screen == .game(.four, 2) && mate.screen == .game(.four, 2) && office.myTarget != mate.myTarget)
             office.sitAtFour(); both(0.2)
             check("I sit, my teammate sees me waiting", office.myFourSide == 0 && mate.fourSeat(0) == id(1))

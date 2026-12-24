@@ -7,13 +7,13 @@ import SwiftUI
 @MainActor
 enum OfficeCabin {
     nonisolated private static let line = 0x3e2a20
-    private static let log = 0xb87843, logLight = 0xd39a60, logDark = 0x8a5530, beam = 0x7a4a2c
+    private static let log = 0xb06c38, logLight = 0xd08e50, logDark = 0x7e4826, beam = 0x7a4a2c
     private static let oak = 0xcf9f66, oakLight = 0xe8c48c, oakDark = 0x9a6a3e
     static let red = 0xa8323a, redLight = 0xcf5550, redDark = 0x7a2230, green = 0x2f6b47, greenLight = 0x5a9a68, greenDark = 0x1f4b35
     private static let cream = 0xfbf1df, wool = 0xf0e4cd, gold = 0xe8b84a, stone = 0x9c948c, stoneLight = 0xbbb2a8, stoneDark = 0x716a66, iron = 0x35302f, glow = 0xffd98a
     static let themes = [
-        IslandScenery.Theme(wall: log, floor: 0xe2b880, rug: green, accent: 0x86c08f),
-        IslandScenery.Theme(wall: log, floor: 0xe2b880, rug: red, accent: 0xe08a78),
+        IslandScenery.Theme(wall: log, floor: 0xdca868, rug: green, accent: 0x86c08f),
+        IslandScenery.Theme(wall: log, floor: 0xdca868, rug: red, accent: 0xe08a78),
     ]
 
     private static func made(_ w: Int, _ h: Int, _ draw: (Pixmap) -> Void) -> Pixmap {
@@ -51,10 +51,11 @@ enum OfficeCabin {
             for (dx, dy, w, h) in [(34, 118, 204, 1), (34, 195, 204, 1), (34, 118, 1, 78), (237, 118, 1, 78)] { m.rect(x + dx, dy, w, h, cream, 0.7) }
             for i in stride(from: 0, to: 80, by: 4) { m.rect(x + 29, 117 + i, 3, 2, cream); m.rect(x + 240, 117 + i, 3, 2, cream) }
         } else {
-            m.ellipse(x + 136, 162, 104, 46, 0x3a1a10, 0.22); m.ellipse(x + 136, 160, 104, 46, wool); m.ellipse(x + 136, 160, 101, 44, redDark)
-            for dy in -42 ... 42 {
-                let half = Int(98 * (1 - pow(Double(dy) / 42.5, 2)).squareRoot())
-                for dx in -half ..< half { m.rect(x + 136 + dx, 160 + dy, 1, 1, tartan(dx, dy, red, redDark, green)) }
+            let cx = x + 209, cy = 152
+            m.ellipse(cx, cy + 2, 60, 42, 0x3a1a10, 0.22); m.ellipse(cx, cy, 60, 42, wool); m.ellipse(cx, cy, 57, 40, redDark)
+            for dy in -38 ... 38 {
+                let half = Int(55 * (1 - pow(Double(dy) / 38.5, 2)).squareRoot())
+                for dx in -half ..< half { m.rect(cx + dx, cy + dy, 1, 1, tartan(dx, dy, red, redDark, green)) }
             }
         }
     }
@@ -328,6 +329,15 @@ enum OfficeCabin {
     }
 
     // MARK: Lights, drawn live
+
+    /// Where warm light comes from in a room, on the floor plan: how far it reaches and how strong it is.
+    static func pools(_ room: Int, lamp: Bool) -> [(at: CGPoint, reach: Double, flat: Double, strength: Double)] {
+        let x = Double(OfficePlan.left(room)), tree = OfficePlan.tree(room)
+        func p(_ dx: Double, _ y: Double, _ r: Double, _ flat: Double, _ s: Double) -> (at: CGPoint, reach: Double, flat: Double, strength: Double) { (CGPoint(x: x + dx, y: y), r, flat, s) }
+        return (lamp ? [p(8, 62, 62, 0.9, 0.42), p(20, 108, 50, 0.5, 0.2)] : [])
+            + [p(room == 1 ? 259 : 254, 24, 46, 0.9, 0.36), p(Double(tree.x + 19) - x, Double(tree.y + 36), 58, 0.85, 0.34), p(35, 196, 56, 0.6, 0.2)] // lantern, tree, pantry
+            + (room == 1 ? [p(41, 50, 44, 0.8, 0.26), p(136, 146, 118, 0.42, 0.3), p(186, 72, 60, 0.6, 0.16)] : [p(208, 150, 70, 0.6, 0.3), p(100, 158, 74, 0.55, 0.24), p(44, 34, 46, 0.9, 0.2)])
+    }
 
     /// Warm fairy lights along the garland and round the board, and a candle at the window.
     static func lights(_ m: Pixmap, _ room: Int, _ t: Double) {
