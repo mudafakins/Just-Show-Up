@@ -1,10 +1,14 @@
 // What everyone in the virtual office shares: the balls, which lights are on, the music,
 // the scores and the whiteboards. The same messages and rules as the Mac app's
-// OfficeFun.swift, OfficePlay.swift and OfficeBoard.swift, so all screens end up the same.
+// OfficeFun.swift, OfficePlay.swift, OfficeBoard.swift, OfficeFour.swift, OfficePets.swift
+// and OfficeFestive.swift, so all screens end up the same.
 //
 // The panel keeps one of these for as long as the app runs, and tells people who open
 // their office later what they missed; the office window has its own, for drawing.
 
+import { saneTree } from "./officeFestive";
+import { FourGame, type Game } from "./officeGames";
+import { isPet, petAllows, type PetKind } from "./officePets";
 import { ballHome, isOpen, OH, OW, type P, roomAt } from "./officePlan";
 
 /** Seconds since 2001, as the Mac counts them. */
@@ -13,12 +17,12 @@ export const refNow = () => Date.now() / 1000 - 978_307_200;
 export type Activity = "fire" | "fish" | "castle" | "swim";
 export const CASTLE_TOP = 12, TUNES = 3;
 
-/** Something in the office you can click. `n` is a room (0 the beach) or a chair. */
+/** Something in the office you can click. `n` is a room (3 is the beach, 0 the boat) or a row of chairs. */
 export interface Thing {
-  k: "drink" | "ball" | "person" | "seat" | "sofa" | "bed" | "lamp" | "party" | "fan" | "hoop" | "pet" | "board" | "music" | "arcade" | "relax";
-  n?: number; id?: string; act?: Activity;
+  k: "drink" | "ball" | "person" | "seat" | "sofa" | "bed" | "lamp" | "party" | "fan" | "hoop" | "pet" | "board" | "music" | "arcade" | "relax" | "coffee" | "snowball" | "tree" | "game" | "net" | "boat";
+  n?: number; id?: string; act?: Activity; game?: Game; pet?: PetKind;
 }
-export const sameThing = (a?: Thing, b?: Thing) => !!a && !!b && a.k === b.k && a.n === b.n && a.id === b.id && a.act === b.act;
+export const sameThing = (a?: Thing, b?: Thing) => !!a && !!b && a.k === b.k && a.n === b.n && a.id === b.id && a.act === b.act && a.game === b.game && a.pet === b.pet;
 
 // ------------------------------------------------------------------ messages
 
@@ -28,12 +32,14 @@ export interface BoardLine { id: string; by: string; n: number; c: number; p: nu
 /** Lines drawn, lines rubbed out, or (with neither) a wipe. */
 export interface BoardNote { room: number; wipes: number; wipedBy?: string; lines?: BoardLine[]; rubbed?: string[] }
 
-/** One message on the team channel's "office" event: "hi", "me", "ball", "set" or "board". */
+/** One message on the team channel's "office" event: "hi", "me", "ball", "set", "board" or "snow" (a snowball `from` threw at `holder`). */
 export interface OfficeSignal {
   kind: string; from: string;
   x?: number; y?: number;
   talking?: boolean; muted?: boolean; dnd?: boolean; hand?: boolean; sharing?: boolean;
   drink?: string; lie?: boolean; react?: string; reactN?: number; act?: string; item?: string; itemN?: number;
+  /** "me": the gift they have on. */
+  wear?: string;
   // "ball": from (fx, fy) to someone's hands, or to (x, y) on the floor; `still` means it's
   // just there. `shot` was at the hoop: 1 went in, 0 missed.
   room?: number; n?: number; by?: string; holder?: string; fx?: number; fy?: number; still?: boolean; shot?: number;
@@ -52,7 +58,7 @@ const shape = (must: Record<string, Check>, may: Record<string, Check> = {}): Ch
   return Object.entries(must).every(([k, c]) => c(o[k])) && Object.entries(may).every(([k, c]) => o[k] === undefined || o[k] === null || c(o[k]));
 };
 const signalShape = shape({ kind: text, from: uuid }, {
-  x: num, y: num, talking: yes, muted: yes, dnd: yes, hand: yes, sharing: yes, drink: text, lie: yes, react: text, reactN: whole, act: text, item: text, itemN: whole,
+  x: num, y: num, talking: yes, muted: yes, dnd: yes, hand: yes, sharing: yes, drink: text, lie: yes, react: text, reactN: whole, act: text, item: text, itemN: whole, wear: text,
   room: whole, n: whole, by: uuid, holder: uuid, fx: num, fy: num, still: yes, shot: whole,
   balls: list(whole), records: (v) => !!v && typeof v === "object" && Object.values(v).every(whole), boards: list(whole),
   record: shape({ key: text, n: whole, by: uuid, v: list(num) }, { who: uuid }),
@@ -131,7 +137,7 @@ export class Board {
 
 // ------------------------------------------------------------------ all of it
 
-/** A room's ball (0 is the beach's). Whoever moves it adds one to `n`; the highest wins. */
+/** A room's ball (nobody uses 0's). Whoever moves it adds one to `n`; the highest wins. */
 export interface Ball {
   zone: number; n: number; by?: string; holder?: string;
   /** Where its last move started, and where it lies when nobody has it. */
@@ -145,11 +151,14 @@ const saneRecord = ({ key, n, v, who }: OfficeRecord) => {
   const count = (most: number) => v.length === 2 && v[0] <= most && Number.isInteger(v[0]);
   if (/^light[123]$/.test(key)) return v.length === 3;
   if (/^music[0123]$/.test(key)) return count(TUNES);
-  if (key === "hoop") return v.length === 2 && v[0] < 100_000;
+  if (/^hoop[123]$/.test(key)) return v.length === 2 && v[0] < 100_000;
   if (key === "castle") return count(CASTLE_TOP);
   if (key === "arcade") return v.length === 1 && v[0] === n && n < 1_000_000 && !!who;
-  if (key === "pet") return v.length === 4 && isOpen({ x: v[1], y: v[2] });
-  return false;
+  if (key === "darts") return v.length === 1 && v[0] === n && n <= 180 && !!who;
+  if (key === "four") return !!FourGame.read(v);
+  if (key === "fourA" || key === "fourB") return v.length === 1 && v[0] === (who ? 1 : 0);
+  if (/^tree[123]$/.test(key)) return saneTree(v);
+  return isPet(key) && v.length === 4 && v[3] <= 2 && petAllows(key, { x: v[1], y: v[2] });
 };
 const tenth = (v: number) => Math.round(v * 10) / 10;
 
@@ -184,10 +193,10 @@ export class Shared {
   }
   private receiveBall(s: OfficeSignal) {
     const b = this.balls[s.room ?? -1], rest = pointIn(s.x, s.y), by = s.by ?? s.from;
-    if (!b || s.n === undefined || !rest || !isOpen(rest) || roomAt(rest) !== b.zone) return;
+    if (!b || b.zone === 0 || s.n === undefined || !rest || !isOpen(rest) || roomAt(rest) !== b.zone) return;
     if (!(s.n > b.n || (s.n === b.n && b.by !== undefined && by < b.by))) return;
     const from = pointIn(s.fx, s.fy);
-    Object.assign(b, { n: s.n, by, holder: s.holder, rest, shot: b.zone === 0 && !s.holder ? s.shot : undefined, from: from ?? rest, start: s.still || !from ? undefined : this.clock() });
+    Object.assign(b, { n: s.n, by, holder: s.holder, rest, shot: b.zone === 1 && !s.holder ? s.shot : undefined, from: from ?? rest, start: s.still || !from ? undefined : this.clock() });
   }
 
   /** What I know of, for "hi". */

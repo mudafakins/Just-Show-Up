@@ -1,9 +1,9 @@
-// More of the virtual office: lamps, party lights and fans, the basketball hoop, the music
-// players, the arcade machine and the dog. Only the pictures and the dog's habits; the same
-// as the Mac app's OfficePlay.swift.
+// More of the virtual office: lamps, party lights and fans, the basketball hoop, the
+// music player and the arcade machine. Only the pictures; the same as the Mac app's
+// OfficePlay.swift.
 
 import { drawNotes } from "./officeFun";
-import { idiv, left, type P } from "./officePlan";
+import { idiv } from "./officePlan";
 import { made, Pix } from "./pix";
 
 const INK = 0x1a1830, int = Math.trunc, { sin, cos, abs } = Math;
@@ -49,18 +49,17 @@ export function mirrorBall(m: Pix, x: number, on: boolean, lit: boolean, t: numb
   }
 }
 
-// Hoop: 34 × 66, standing at y 297.
-export const hoop = () => made(34, 66, (m) => {
+// Hoop: 28 × 29, on the wall under the room's sign. The score is written on it live.
+export const hoop = () => made(28, 29, (m) => {
   const trim = 0xe8505b;
-  m.rect(15, 26, 4, 36, 0x9a6238); m.rect(9, 61, 16, 4, 0x6e4228); m.rect(9, 61, 16, 1, 0x9a6238);
-  m.soft(3, 9, 28, 18, trim); m.rect(5, 11, 24, 14, 0xfff0d0); m.rect(12, 15, 10, 1, trim); m.rect(12, 15, 1, 8, trim); m.rect(21, 15, 1, 8, trim);
-  m.soft(8, 1, 18, 9, 0x22284a);
-  m.rect(10, 27, 14, 2, 0xff7a2f);
-  for (let y = 0; y < 7; y++) for (let x = idiv(y, 3) + (y % 2); x < 13 - idiv(y, 3); x += 2) m.rect(11 + x, 29 + y, 1, 1, 0xffffff);
+  m.soft(1, 1, 26, 18, trim); m.rect(3, 3, 22, 14, 0xfff0d0); m.rect(3, 3, 22, 7, 0x22284a);
+  m.rect(10, 12, 8, 1, trim); m.rect(10, 12, 1, 5, trim); m.rect(17, 12, 1, 5, trim);
+  m.rect(8, 19, 12, 2, 0xff7a2f);
+  for (let y = 0; y < 6; y++) for (let x = idiv(y, 3) + (y % 2); x < 11 - idiv(y, 3); x += 2) m.rect(9 + x, 21 + y, 1, 1, 0xffffff);
 });
 export function drawScore(m: Pix, x: number, top: number, points: number) {
   const s = `${Math.min(9999, points)}`;
-  m.text(s, x + 17 - idiv(s.length * 4 - 1, 2), top + 3, 0xffd84d);
+  m.text(s, x + 14 - idiv(s.length * 4 - 1, 2), top + 4, 0xffd84d);
 }
 
 // Music player: a radio on a barrel, 26 × 36; its lights are drawn live.
@@ -77,74 +76,22 @@ export function playing(m: Pix, x: number, top: number, on: boolean, t: number) 
   drawNotes(m, x + 13, top - 4, t);
 }
 
-export const arcade = () => made(24, 39, (m) => {
-  m.rect(2, 2, 20, 35, 0x9a6238); m.rect(2, 2, 20, 8, 0xf2c14e); m.rect(3, 3, 18, 6, 0x22284a);
-  m.rect(4, 11, 16, 11, 0x15182f); m.rect(2, 23, 20, 4, 0x3fa0c8); m.rect(5, 22, 2, 3, 0xe8505b); m.rect(13, 24, 2, 1, 0x7fe0c0); m.rect(16, 24, 2, 1, 0xf2c14e); m.rect(8, 30, 8, 4, 0x5f3722);
+/** 40 × 40. */
+export const arcade = () => made(40, 40, (m) => {
+  m.rect(1, 1, 38, 38, 0x5b35b5); m.rect(1, 1, 2, 38, 0x8f6be0); m.rect(1, 1, 38, 7, 0xffc53d); m.rect(2, 2, 36, 5, 0x1c1a3a);
+  m.rect(2, 8, 36, 21, 0x1c1a3a); m.rect(1, 29, 38, 5, 0xf2543d); m.rect(1, 29, 38, 1, 0xff9a80);
+  m.rect(8, 27, 2, 4, 0xe8eefc); m.rect(7, 26, 4, 3, 0x2f55d4); m.rect(25, 31, 3, 2, 0x7fe0c0); m.rect(30, 31, 3, 2, 0xffc53d);
+  m.rect(15, 35, 10, 3, 0x3a2080); m.rect(19, 36, 2, 1, 0xffc53d);
 });
 /** The machine's little picture, running while someone plays, and the best score on top. */
 export function machine(m: Pix, x: number, top: number, busy: boolean, best: number | undefined, t: number) {
-  const at = busy ? int(t * 14) % 27 : 0;
-  m.rect(x + 4, top + 11, 16, 11, 0x1c2250);
-  for (let i = 0; i < 3; i++) {
-    const k = ((i * 9 + 27 - at) % 27) - 5;
-    for (let q = 0; q < 6; q++) if (k + q >= 0 && k + q < 16) m.rect(x + 4 + k + q, top + 19 - (i % 2), 1, 3 + (i % 2), 0x7fe0c0);
+  const at = busy ? int(t * 14) % 48 : 0, sx = x + 3, sy = top + 9;
+  m.rect(sx, sy, 34, 19, 0x2a2f6a); m.rect(sx, sy, 34, 8, 0x1c2250); m.ellipse(sx + 27, sy + 4, 2, 2, 0xfff2c8);
+  for (let i = 0; i < 4; i++) {
+    const k = ((i * 12 + 48 - at) % 48) - 9;
+    for (let q = 0; q < 9; q++) if (k + q >= 0 && k + q < 34) m.rect(sx + k + q, sy + 14 - (i % 2), 1, 5 + (i % 2), [0x7fe0c0, 0xff8fae][i % 2]);
   }
-  m.rect(x + 8, top + 15 - (busy ? int(3 * abs(sin(t * 4))) : 0), 2, 3, 0xff8fab);
-  if (best === undefined) for (let i = 0; i < 4; i++) m.rect(x + 5 + i * 4, top + 5, 2, 2, int(t * 2) % 4 === i ? 0xff5c8a : 0x4a5490);
-  else { const s = `${Math.min(9999, best)}`; m.text(s, x + 12 - idiv(s.length * 4 - 1, 2), top + 3, 0xffd84d); }
-}
-
-// ------------------------------------------------------------------ the dog
-
-export const SLOT_SECONDS = 24;
-/** Where it likes to go. */
-export const HAUNTS: P[] = [
-  ...[1, 2, 3].flatMap((r) => [{ x: left(r) + 90, y: 226 }, { x: left(r) + 90, y: 140 }, { x: left(r) + 30, y: 150 }]),
-  { x: 280, y: 296 }, { x: 60, y: 336 }, { x: 236, y: 306 }, { x: 330, y: 316 }, { x: 390, y: 346 }, { x: 460, y: 312 },
-];
-/** The same for everyone, so all see it go to the same places. */
-function roll(slot: number) {
-  let h = Math.imul(slot >>> 0, 2_654_435_761) >>> 0;
-  h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 2_246_822_519) >>> 0; h = (h ^ (h >>> 13)) >>> 0;
-  return h;
-}
-export const haunt = (slot: number) => HAUNTS[roll(slot) % HAUNTS.length];
-export const naps = (slot: number) => idiv(roll(slot), 64) % 5 < 2;
-
-export interface PetPose { kind: "walk" | "eat" | "sit" | "sleep"; f: number }
-const pets = new Map<string, Pix>();
-/** 22 × 18; feet on the bottom line but one. */
-export function petSprite({ kind, f }: PetPose, facesLeft: boolean): Pix {
-  const key = `${kind}${f}${facesLeft}`, hit = pets.get(key);
-  if (hit) return hit;
-  const coat = 0xfff4e4, mark = 0xa8683c, light = 0xffffff, dark = 0x2a1a24;
-  const right = made(22, 18, (m) => {
-    /** The head, its top left at (x, y). */
-    const head = (x: number, y: number, front: boolean, shut: boolean) => {
-      m.soft(x, y, 9, 8, coat); m.rect(x + (front ? 5 : 2), y, 4, 4, mark);
-      if (front) { m.rect(x - 1, y + 1, 2, 5, mark); m.rect(x + 8, y + 1, 2, 5, mark); } else { m.rect(x, y + 1, 3, 6, mark); m.rect(x + 8, y + 4, 3, 3, light); }
-      for (const e of front ? [x + 2, x + 6] : [x + 6]) m.rect(e, shut ? y + 5 : y + 3, 1, shut ? 1 : 2, dark);
-      if (front) { m.rect(x + 3, y + 5, 3, 2, light); m.rect(x + 4, y + 5, 1, 1, dark); } else m.rect(x + 10, y + 4, 1, 1, dark);
-    };
-    if (kind === "walk" || kind === "eat") {
-      const eating = kind === "eat", step = eating ? 0 : f;
-      m.soft(4, 9, 11, 5, coat); m.rect(6, 9, 2, 2, mark); m.rect(10, 9, 2, 3, mark); m.rect(6, 13, 7, 1, light);
-      for (const [x, d] of [[4, step], [7, 1 - step], [10, step], [13, 1 - step]]) m.rect(x + (eating ? 0 : d), 14, 2, 2 - (eating ? 0 : d), coat);
-      m.rect(2 + (f % 2), 6, 2, 4, mark);
-      head(10, eating ? 7 + f : 3, false, eating);
-    } else if (kind === "sit") {
-      m.soft(6, 9, 9, 7, coat); m.rect(8, 11, 5, 4, light); m.rect(7, 15, 2, 1, light); m.rect(12, 15, 2, 1, light);
-      m.rect(15, 14 - f, 3, 2, mark); m.rect(17, 12 - f, 1, 2, mark);
-      head(6, 2, true, false);
-    } else {
-      m.ellipse(10, 12, 8, 4, coat); m.rect(5, 9, 2, 3, mark); m.rect(9, 8, 2, 3, mark); m.rect(3, 14, 10, 2, mark);
-      head(11, 8, false, true);
-    }
-  });
-  const out = facesLeft ? right.flipped() : right;
-  pets.set(key, out);
-  return out;
-}
-export function drawBowl(m: Pix, x: number, y: number) {
-  m.soft(x - 5, y - 4, 11, 5, INK); m.rect(x - 4, y - 3, 9, 3, 0x4d8dff); m.rect(x - 3, y - 4, 7, 1, 0xb4683c);
+  m.rect(sx + 9, sy + 9 - (busy ? int(4 * abs(sin(t * 4))) : 0), 3, 4, 0xffc53d);
+  if (best === undefined) for (let i = 0; i < 6; i++) m.rect(x + 6 + i * 5, top + 4, 2, 2, int(t * 2) % 6 === i ? 0xff5c8a : 0x4a5490);
+  else { const s = `${Math.min(9999, best)}`; m.text(s, x + 20 - idiv(s.length * 4 - 1, 2), top + 2, 0xffd84d); }
 }

@@ -843,23 +843,18 @@ function sendPeopleToOverlay() {
 
 // ---------------------------------------------------------------- games
 
-// The Games window (games.html) runs coin flip, ping pong and tennis; this window owns
-// the call, so it passes "games" messages back and forth and says who's who.
+// The office window runs the coin and tennis; this window owns the call, so it passes
+// "games" messages back and forth and says who's who.
 let gamesReady = false;
 const gamesQueue: { text: string; from: string }[] = [];
 let lastGamesContext = "";
 
-function openGames(focus: boolean) {
-  void invoke("open_games", { focus });
-}
-
 function receiveGame(text: string, from: string) {
-  if (gamesReady) return void emitTo("games", "games-message", { text, from });
-  // Someone flipped the coin: open the window for everyone in the room.
-  if (text.includes('"t":"coin"')) {
-    gamesQueue.push({ text, from });
-    openGames(false);
-  }
+  const flip = text.includes('"t":"coin"');
+  if (gamesReady) void emitTo("office", "games-message", { text, from });
+  else if (flip) gamesQueue.push({ text, from });
+  // Someone flipped the coin: everyone in the room gets to see it.
+  if (flip) void invoke("open_office", { focus: false });
 }
 
 function sendGamesContext() {
@@ -875,7 +870,7 @@ function sendGamesContext() {
   const json = JSON.stringify(context);
   if (json === lastGamesContext) return;
   lastGamesContext = json;
-  void emitTo("games", "games-context", context);
+  void emitTo("office", "games-context", context);
 }
 
 // ---------------------------------------------------------------- virtual office
@@ -888,7 +883,7 @@ function sendGamesContext() {
 // team, and remembers the balls, scores and drawings while that window is closed.
 
 /** What the office window says about me; the panel ends the drink and the reaction by itself. */
-interface OfficeMe extends Pick<Person, "target" | "lie" | "drink" | "react" | "reactN" | "act" | "item" | "itemN"> { drinkUntil?: number; reactUntil?: number }
+interface OfficeMe extends Pick<Person, "target" | "lie" | "drink" | "react" | "reactN" | "act" | "item" | "itemN" | "wear"> { drinkUntil?: number; reactUntil?: number }
 const officeInfo = new Map<string, OfficeSignal>();
 let officeShared = new Shared();
 let officeSharedTeam: string | undefined;
@@ -903,7 +898,7 @@ let officeRosterSent = "";
 let lastSelfSpoke = -Infinity;
 
 function myOfficeSignal(me: string): OfficeSignal {
-  const { target, lie, drink, drinkUntil = 0, react, reactUntil = 0, reactN, act, item, itemN } = officeMe, now = refNow();
+  const { target, lie, drink, drinkUntil = 0, react, reactUntil = 0, reactN, act, item, itemN, wear } = officeMe, now = refNow();
   return {
     kind: "me",
     from: me,
@@ -914,7 +909,7 @@ function myOfficeSignal(me: string): OfficeSignal {
     dnd: S.doNotDisturb,
     hand: isHandRaised(),
     sharing: S.sharing,
-    lie, act, item, itemN,
+    lie, act, item, itemN, wear,
     ...(now < drinkUntil ? { drink } : {}),
     ...(now < reactUntil ? { react, reactN } : {}),
   };
@@ -924,7 +919,7 @@ function officeRoster(me: Teammate): Person[] {
   const { talking, muted, dnd, hand, sharing } = myOfficeSignal(me.id);
   const people: Person[] = [{ id: me.id, name: me.name, shirt: SHIRTS[me.colorIndex % SHIRTS.length], room: S.call?.number ?? 0, talking, muted, dnd, hand, sharing }];
   for (const t of S.teammates.filter(isOnline)) {
-    const info = officeInfo.get(t.id), room = roomOf(t) ?? 0, withMe = isInMyRoom(t), { drink, lie, react, reactN, act, item, itemN } = info ?? {};
+    const info = officeInfo.get(t.id), room = roomOf(t) ?? 0, withMe = isInMyRoom(t), { drink, lie, react, reactN, act, item, itemN, wear } = info ?? {};
     people.push({
       id: t.id, name: firstName(t.name), shirt: SHIRTS[t.colorIndex % SHIRTS.length], room,
       // In my own room the call itself knows best.
@@ -934,7 +929,7 @@ function officeRoster(me: Teammate): Person[] {
       hand: room > 0 && (withMe ? S.hands.has(t.id) : !!info?.hand),
       sharing: room > 0 && (withMe ? S.sharingUsers.has(t.id) : !!info?.sharing),
       target: pointIn(info?.x, info?.y),
-      drink, lie, react, reactN, act, itemN, item: item && item.length < 12 ? item : undefined,
+      drink, lie, react, reactN, act, itemN, wear, item: item && item.length < 12 ? item : undefined,
     });
   }
   return people;
@@ -1043,7 +1038,7 @@ void listen("games-ready", () => {
   gamesReady = true;
   lastGamesContext = "";
   sendGamesContext();
-  for (const m of gamesQueue.splice(0)) void emitTo("games", "games-message", m);
+  for (const m of gamesQueue.splice(0)) void emitTo("office", "games-message", m);
 });
 void listen<{ text: string; reliable: boolean }>("games-send", (e) => {
   void room?.localParticipant.publishData(new TextEncoder().encode(e.payload.text), {
@@ -1293,7 +1288,7 @@ function buildSkeleton() {
     });
   } else {
     panelEl.innerHTML = `
-      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="games" data-action="games" title="Games: coin flip, ping pong and tennis"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.3 2.3 0 0 1-4 1L14.4 16H9.6l-1.5 1.9a2.3 2.3 0 0 1-4-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10.5v3M6.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.3" cy="13" r="1" fill="currentColor"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
       <div class="pad inline" id="name-wrap" hidden>
         <input id="name-input" placeholder="Your name" />
         <button class="btn primary" data-action="save-name">Save</button>
@@ -1748,9 +1743,6 @@ document.addEventListener("click", (event) => {
       S.doNotDisturb = !S.doNotDisturb;
       localStorage.setItem("dnd", S.doNotDisturb ? "1" : "0");
       return render();
-    case "games":
-      closeMenu();
-      return openGames(true);
     case "soundboard":
       return menuEl?.classList.contains("soundboard") ? closeMenu() : soundboardMenu(target);
     case "sb-fav":
@@ -1761,7 +1753,7 @@ document.addEventListener("click", (event) => {
       return playToRoom();
     case "office":
       closeMenu();
-      return void invoke("open_office");
+      return void invoke("open_office", { focus: true });
     case "ringtone-list":
       return ringtoneMenu();
     case "ringtone": {

@@ -2,7 +2,7 @@
 // pictures and quiet sounds, the same as the Mac app's OfficeFun.swift.
 
 import { Pix } from "./pix";
-import { type P } from "./officePlan";
+import { left, type P } from "./officePlan";
 import type { Ball } from "./officeShared";
 import { personSprite, STANDING } from "./officeSprites";
 import { noise, playBuffer } from "./synth";
@@ -19,9 +19,11 @@ export const REACTION_SECONDS = 2.6;
 
 // ------------------------------------------------------------------ the ball
 
-export const HAND_HEIGHT = 9, HOOP: P = { x: 128, y: 296 }, RIM = 36;
+export const HAND_HEIGHT = 9, RIM = 45;
+/** The floor under the hoop, which hangs on Room 1's wall. */
+export const hoopAt = (room: number): P => ({ x: left(room) + 90, y: 106 });
 export const airTime = (a: P, b: P) => 0.3 + Math.hypot(b.x - a.x, b.y - a.y) / 300;
-export const shotTime = (from: P) => 0.45 + Math.hypot(from.x - HOOP.x, from.y - HOOP.y) / 330;
+export const shotTime = (from: P, room: number) => 0.45 + Math.hypot(from.x - hoopAt(room).x, from.y - hoopAt(room).y) / 330;
 export interface BallPlace { ground: P; height: number; moving: boolean }
 
 const between = (a: P, b: P, q: number): P => ({ x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q });
@@ -50,15 +52,15 @@ export function placeBall(b: Ball, t: number, hands?: P): BallPlace {
 /** Up to the rim, then through it or off it, and two bounces. */
 function placeShot(b: Ball, t: number): BallPlace {
   if (b.start === undefined || t < b.start) return { ground: b.rest, height: 0, moving: false };
-  const up = shotTime(b.from), age = t - b.start;
+  const up = shotTime(b.from, b.zone), age = t - b.start, hoop = hoopAt(b.zone);
   if (age < up) {
-    const q = age / up, arc = 16 + Math.hypot(HOOP.x - b.from.x, HOOP.y - b.from.y) * 0.14;
-    return { ground: between(b.from, HOOP, q), height: HAND_HEIGHT * (1 - q) + (RIM + 4) * q + 4 * arc * q * (1 - q), moving: true };
+    const q = age / up, arc = 16 + Math.hypot(hoop.x - b.from.x, hoop.y - b.from.y) * 0.14;
+    return { ground: between(b.from, hoop, q), height: HAND_HEIGHT * (1 - q) + (RIM + 4) * q + 4 * arc * q * (1 - q), moving: true };
   }
   const since = age - up, fall = b.shot === 1 ? 0.36 : 0.55, arc = b.shot === 1 ? 0 : 9;
   if (since < fall) {
     const q = since / fall;
-    return { ground: between(HOOP, b.rest, q), height: (RIM + 4) * (1 - q * q) + 4 * arc * q * (1 - q), moving: true };
+    return { ground: between(hoop, b.rest, q), height: (RIM + 4) * (1 - q * q) + 4 * arc * q * (1 - q), moving: true };
   }
   return settle(b.rest, since - fall);
 }
@@ -70,6 +72,7 @@ export const officeSounds = {
   /** Off in the self-test. */
   on: true,
   pour: () => make("pour", 0.16, 1.2, (t, _, low) => low * 1.6 * min(1, t * 8) * min(1, (1.2 - t) * 6) * (0.7 + 0.3 * sin(t * 60)) + sin(TAU * (380 + 420 * t) * t) * 0.05),
+  brew: () => make("brew", 0.15, 1.6, (t, hiss, low) => (low * 1.5 * (0.6 + 0.4 * sin(t * 130)) + hiss * 0.12) * min(1, t * 5) * min(1, (1.6 - t) * 4)),
   sip: () => make("sip", 0.14, 0.28, (t, hiss) => hiss * 0.35 * sin((PI * t) / 0.28) * (0.6 + 0.4 * sin(t * 240))),
   bounce: (strength: number) => make(`bounce${int(strength * 10)}`, 0.3 * strength, 0.16, (t, _, low) => sin(TAU * (150 - 300 * t) * t) * exp(-t * 26) + low * exp(-t * 90)),
   toss: () => make("toss", 0.14, 0.3, (t, _, low) => low * 2.2 * sin((PI * t) / 0.3)),
@@ -85,6 +88,23 @@ export const officeSounds = {
   hop: () => make("hop", 0.14, 0.16, (t) => sin(TAU * (300 + 1500 * t) * t) * exp(-t * 16)),
   star: () => make("star", 0.13, 0.3, (t) => sin(TAU * (t < 0.07 ? 988 : 1319) * t) * exp(-t * 10)),
   splash: () => make("splash", 0.22, 0.7, (t, hiss, low) => (hiss * 0.25 + low * 1.4) * min(1, t * 40) * exp(-t * 6)),
+  puff: () => make("puff", 0.24, 0.22, (t, hiss, low) => (low * 2.2 + hiss * 0.18) * exp(-t * 20)),
+  jingle: () => make("jingle", 0.12, 0.5, (t) => [0, 0.07, 0.15].reduce((sum, at) => { const s = t - at; return s < 0 ? sum : sum + (sin(TAU * 2637 * s) + 0.6 * sin(TAU * 3951 * s)) * exp(-s * 16) * 0.4; }, 0)),
+  thud: () => make("thud", 0.22, 0.16, (t, hiss, low) => (sin(TAU * 150 * t) + low * 1.5 + hiss * 0.2) * exp(-t * 38)),
+  /** What each animal says. */
+  greet(kind: string) {
+    if (kind === "cat") make("meow", 0.16, 0.55, (t) => { // up, then down
+      const f = 520 + 260 * sin(PI * min(1, t / 0.5)), a = TAU * f * t;
+      return (sin(a) + 0.35 * sin(2 * a)) * sin(PI * min(1, t / 0.55)) * 0.7;
+    });
+    else if (kind === "penguin") make("honk", 0.14, 0.4, (t) => {
+      const s = t < 0.2 ? t : t - 0.2;
+      return (sin(TAU * 330 * s) + 0.5 * sin(TAU * 660 * s) + 0.3 * sin(TAU * 990 * s)) * exp(-s * 16) * 0.6;
+    });
+    else if (kind === "parrot") make("chirp", 0.14, 0.45, (t) => { const s = t % 0.15; return sin(TAU * (1500 + 5200 * s) * s) * exp(-s * 24) * 0.7; });
+    else if (kind === "ray") make("bubbles", 0.2, 0.6, (t) => { const s = t % 0.14; return sin(TAU * (300 + 2600 * s) * s) * exp(-s * 30) * 0.8; });
+    else officeSounds.yip();
+  },
   pat: () => make("pat", 0.3, 0.14, (t, hiss, low) => low * 2.2 * exp(-t * 34) + hiss * exp(-t * 80) * 0.2),
 };
 function make(key: string, volume: number, seconds: number, wave: (t: number, hiss: number, low: number) => number) {
@@ -107,7 +127,15 @@ export function drawBall(m: Pix, x: number, y: number, turn: number) {
 }
 
 /** A cup with its top left at (x, y). "coffee" is a coconut: what older versions pour on the beach. */
-export function drawCup(m: Pix, x: number, y: number, kind: string) {
+export function drawCup(m: Pix, x: number, y: number, kind: string, t: number) {
+  if (kind === "mug") { // coffee: a red mug, steaming
+    m.rect(x, y + 1, 6, 6, INK); m.rect(x + 6, y + 2, 2, 4, INK); m.rect(x + 1, y + 2, 4, 4, 0xe8505b); m.rect(x + 1, y + 2, 4, 1, 0x5a3320); m.rect(x + 6, y + 3, 1, 2, 0xe8505b);
+    for (let i = 0; i < 2; i++) {
+      const q = (t * 0.7 + i * 0.5) % 1;
+      m.rect(x + 1 + i * 2 + Math.round(Math.sin(q * 6 + i)), y - int(q * 6), 1, 2, 0xffffff, 0.8 * (1 - q));
+    }
+    return;
+  }
   if (kind === "coffee") {
     m.soft(x - 1, y, 8, 8, INK); m.soft(x, y + 1, 6, 6, 0x8a5a34); m.rect(x + 1, y + 1, 4, 2, 0xfff4e0); m.rect(x + 4, y - 3, 1, 4, 0xe8505b);
   } else {

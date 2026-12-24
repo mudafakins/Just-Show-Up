@@ -32,8 +32,6 @@ input:focus { border: 2px solid var(--accent); padding: 0 11px; }
 .dnd:hover { background: var(--hover); }
 .sboard { position: absolute; right: 40px; top: 9px; width: 26px; height: 26px; border-radius: 13px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
 .sboard:hover { background: var(--hover); }
-.games { position: absolute; right: 68px; top: 9px; width: 26px; height: 26px; border-radius: 13px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
-.games:hover { background: var(--hover); }
 .menu.soundboard { width: 296px; }
 .menu .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 0 10px; }
 .menu .sb-head button { width: auto; padding: 3px 10px; border-radius: 12px; background: var(--hover); font-size: 12px; }

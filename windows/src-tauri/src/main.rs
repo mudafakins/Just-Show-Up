@@ -370,43 +370,24 @@ fn set_overlay_interactive(app: AppHandle, on: bool) {
     }
 }
 
-/// Opens the Games window (coin flip, ping pong, tennis), or brings it back.
-/// `focus` is false when a teammate's coin flip opens it: show it, don't steal focus.
+/// Opens the virtual office, or brings it back. As big as it likes to be, but no larger
+/// than the screen. `focus` is false when a teammate's coin flip opens it: show it, don't
+/// steal focus.
 /// Async for the same reason as `open_overlay`: creating a webview on the main thread
 /// never finishes on Windows.
 #[tauri::command]
-async fn open_games(app: AppHandle, focus: bool) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("games") {
-        let _ = window.show();
+async fn open_office(app: AppHandle, focus: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("office") {
         if focus {
+            let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
+        } else if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
         }
         return Ok(());
     }
-    builder(&app, "games", "games.html")
-        .title("Games")
-        .inner_size(580.0, 600.0)
-        .min_inner_size(520.0, 560.0)
-        .theme(Some(tauri::Theme::Dark))
-        .focused(focus)
-        .center()
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Opens the virtual office, or brings it back. As big as it likes to be, but no larger
-/// than the screen.
-#[tauri::command]
-async fn open_office(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("office") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let (mut width, mut height) = (976.0, 776.0);
+    let (mut width, mut height) = (976.0, 824.0);
     if let Some(monitor) = app.primary_monitor().ok().flatten() {
         let screen = monitor.size().to_logical::<f64>(monitor.scale_factor());
         // Leave room for the taskbar and the title bar.
@@ -415,6 +396,7 @@ async fn open_office(app: AppHandle) -> Result<(), String> {
     }
     builder(&app, "office", "office.html")
         .title("Virtual Office")
+        .focused(focus)
         .inner_size(width, height)
         .min_inner_size(f64::min(width, 640.0), f64::min(height, 540.0))
         .theme(Some(tauri::Theme::Dark))
@@ -455,7 +437,6 @@ fn main() {
             close_overlay,
             set_overlay_interactive,
             set_picking,
-            open_games,
             open_office,
             quit
         ])
@@ -510,9 +491,8 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the Games window or the office hides it, so a game in progress and my
-            // place in the office are kept.
-            if window.label() == "games" || window.label() == "office" {
+            // Closing the office hides it, so my place in it is kept.
+            if window.label() == "office" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();

@@ -1,7 +1,7 @@
-// Taking it easy on the beach: a campfire, fishing, a sandcastle and swimming. Where
-// people stand for each, and the pictures; the same as the Mac app's OfficeRelax.swift.
+// Taking it easy on the beach (Room 3): a campfire, fishing, a snow castle and swimming.
+// There's fishing from the boat as well. Where people stand for each, and the pictures; the same as the Mac app's OfficeRelax.swift.
 
-import { idiv, type P } from "./officePlan";
+import { CHRISTMAS, idiv, isIn, isPier, isSea, type P } from "./officePlan";
 import { type Activity, CASTLE_TOP } from "./officeShared";
 import { made, mix, Pix } from "./pix";
 
@@ -12,34 +12,36 @@ export const ACTIVITIES: Activity[] = ["fire", "fish", "castle", "swim"];
 export const isActivity = (s?: string): s is Activity => (ACTIVITIES as string[]).includes(s ?? "");
 /** Where people stand for it, on the shared floor plan. */
 export const ACT_SPOTS: Record<Activity, P[]> = {
-  fire: points([256, 322], [304, 322], [266, 338], [294, 338]),
-  fish: points([424, 349], [442, 349]),
-  castle: points([476, 338], [526, 338], [484, 350], [518, 350]),
-  swim: points([160, 349], [180, 349], [200, 349]),
+  fire: points([134, 326], [182, 326], [144, 342], [172, 342]),
+  fish: points([381, 386], [395, 390]),
+  castle: points([455, 318], [505, 318], [463, 330], [497, 330]),
+  swim: points([96, 362], [124, 362], [152, 362]),
 };
-export const FIREPLACE: P = { x: 280, y: 326 }, CASTLE: P = { x: 501, y: 342 }, JETTY: P = { x: 433, y: 346 };
+export const FIREPLACE: P = { x: 158, y: 330 }, CASTLE: P = { x: 480, y: 322 };
+/** Where whoever fishes from the pier looks away from. */
+export const PIER_MIDDLE = 388;
+export const castleName = CHRISTMAS ? "snow castle" : "sandcastle";
 /** How long the finished castle stands, how fast one left alone wears away, and how long the wave takes. */
 export const CASTLE_STANDS = 45, CASTLE_FADES = 60, CASTLE_FALLS = 2.5;
 export const CATCHES = ["a little fish", "a very surprised fish", "an old boot", "a crab, who waved", "a treasure chest", "a rubber duck", "a message in a bottle", "a golden fish"];
 /** 0 too pale, 1 golden, 2 burnt. */
 export const browned = (seconds: number) => (seconds < 5 ? 0 : seconds < 9 ? 1 : 2);
 
-export function actAt(p: P): Activity | undefined {
-  const box = (x: number, y: number, w: number, h: number) => p.x >= x && p.x < x + w && p.y >= y && p.y < y + h;
-  if (box(264, 298, 32, 30)) return "fire";
-  // The sea is past the floor plan's edge, where clicks land on its last row.
-  if (box(418, 351, 32, 9)) return "fish";
-  if (box(482, 306, 38, 37)) return "castle";
-  return p.y >= 358 && p.x > 30 && p.x < 410 ? "swim" : undefined;
+/** The water is for swimming, or for fishing if I'm in the boat. */
+export function actAt(p: P, room: number): Activity | undefined {
+  if (isIn({ x: 142, y: 302, w: 32, h: 30 }, p)) return "fire";
+  if (room === 0 ? isSea(p) : isPier(p)) return "fish";
+  if (isIn({ x: 461, y: 288, w: 38, h: 35 }, p)) return "castle";
+  return room !== 0 && isSea(p) ? "swim" : undefined;
 }
 export const ACT_HINTS: Record<Activity, string> = {
   fire: "Click to sit by the campfire and toast a marshmallow", fish: "Click to go fishing",
-  castle: "Click to help build the sandcastle", swim: "Click to go for a swim",
+  castle: `Click to help build the ${castleName}`, swim: "Click to go for a swim",
 };
 
 // ------------------------------------------------------------------ the campfire
 
-// 34 × 20 with its middle at x + 17, on the ground at y 328.
+// 34 × 20 with its middle at x + 17.
 export const campfire = () => made(34, 20, (m) => {
   m.ellipse(17, 14, 14, 4, 0x4a3a34);
   for (const [x, y] of [[3, 12], [8, 15], [14, 16], [20, 16], [26, 14], [28, 11], [5, 9], [25, 8]]) { m.soft(x, y - 1, 5, 4, 0x9a9aa8); m.rect(x + 1, y - 1, 2, 1, 0xc4c4d0); }
@@ -62,7 +64,7 @@ const crust = (seconds: number) =>
 
 /** A marshmallow on a stick over the fire. */
 export function toasting(m: Pix, x: number, y: number, side: number, up: boolean, age: number, t: number) {
-  const fx = x + side * (up ? 6 : 7), fy = y - (up ? 14 : 9), tx = 280 - side * 6, ty = 308;
+  const fx = x + side * (up ? 6 : 7), fy = y - (up ? 14 : 9), tx = FIREPLACE.x - side * 6, ty = FIREPLACE.y - 18;
   for (let i = 0; i <= 14; i++) m.rect(fx + idiv((tx - fx) * i, 14), fy + idiv((ty - fy) * i, 14), 1, 1, 0x8a5a34);
   m.soft(tx - 3, ty - 3, 7, 6, INK); m.rect(tx - 2, ty - 2, 5, 4, crust(age));
   if (age > 9) for (let i = 0; i < 3; i++) { const q = (t + i / 3) % 1; m.ellipse(tx + int(3 * sin(q * 5 + i)), ty - 5 - int(q * 12), 2, 2, 0x5a5a6a, 0.6 * (1 - q)); }
@@ -77,12 +79,12 @@ export function drawBite(m: Pix, x: number, y: number, how: number, small: boole
 export function drawAlert(m: Pix, x: number, y: number) {
   m.soft(x - 5, y, 11, 12, INK); m.soft(x - 4, y + 1, 9, 10, 0xffd84d); m.rect(x, y + 2, 2, 5, 0xe8505b); m.rect(x, y + 8, 2, 2, 0xe8505b);
 }
-export function drawRod(m: Pix, x: number, y: number, side: number, item: string, age: number, t: number) {
+export function drawRod(m: Pix, x: number, y: number, side: number, deep: number, item: string, age: number, t: number) {
   const got = item.startsWith("got"), pulled = got && age < 0.8, hx = x + side * 7, hy = y - 11, tx = x + side * (pulled ? 14 : 23), ty = y - (pulled ? 36 : 27);
   for (let i = 0; i <= 16; i++) m.rect(hx + idiv((tx - hx) * i, 16), hy + idiv((ty - hy) * i, 16), i < 5 ? 2 : 1, 1, i < 5 ? 0x3d2418 : 0x8a5a34);
   if (got) return;
   const bite = item === "bite", out = item === "wait" ? Math.min(1, age * 2.2) : 1;
-  const bx = tx + int(side * 5 * out), by = ty + int((y + 4 - ty) * out) + (bite ? 2 + (int(t * 10) % 2) : round(sin(t * 2.4)));
+  const bx = tx + int(side * 5 * out), by = ty + int((y + deep - ty) * out) + (bite ? 2 + (int(t * 10) % 2) : round(sin(t * 2.4)));
   for (let i = 0; i <= 12; i++) m.rect(tx + idiv((bx - tx) * i, 12), ty + idiv((by - ty) * i, 12), 1, 1, 0xffffff, 0.6);
   m.rect(bx - 1, by - 1, 3, 2, 0xe8505b); m.rect(bx - 1, by + 1, 3, 1, 0xffffff);
   if (out >= 1) { const r = bite ? 5 + (int(t * 9) % 3) : 3; m.rect(bx - r, by + 2, r * 2 + 1, 1, 0xffffff, bite ? 0.8 : 0.4); }
@@ -106,17 +108,19 @@ export function drawPrize(m: Pix, x: number, y: number, n: number) {
   }
 }
 
-// ------------------------------------------------------------------ the sandcastle
+// ------------------------------------------------------------------ the castle
 
 function sand(m: Pix, x: number, y: number, w: number, h: number) {
-  m.rect(x - 1, y - 1, w + 2, h + 2, 0x9a7440); m.rect(x, y, w, h, 0xe6c07a); m.rect(x, y, w, 1, 0xf8dfa4); m.rect(x + w - 2, y + 1, 2, h - 1, 0xcfa35e);
+  const c = CHRISTMAS ? [0x6a86b0, 0xe6f0fc, 0xffffff, 0xb9cfe8] : [0x9a7440, 0xe6c07a, 0xf8dfa4, 0xcfa35e];
+  m.rect(x - 1, y - 1, w + 2, h + 2, c[0]); m.rect(x, y, w, h, c[1]); m.rect(x, y, w, 1, c[2]); m.rect(x + w - 2, y + 1, 2, h - 1, c[3]);
 }
 function teeth(m: Pix, x: number, y: number, w: number) { for (let i = 0; i < w; i += 4) sand(m, x + i, y - 3, 2, 3); }
 
 /** Its middle at (x, y) on the ground, one more piece for each level. */
 export function drawCastle(m: Pix, x: number, y: number, level: number, falling: number | undefined, t: number) {
   const sink = falling === undefined ? 0 : int(falling * 14), whole = sink === 0;
-  m.ellipse(x, y, 20, 4, 0xc9a566, 0.7);
+  const hole = CHRISTMAS ? 0x4f6f9c : 0x7a5a30;
+  m.ellipse(x, y, 20, 4, CHRISTMAS ? 0xa9c0dc : 0xc9a566, 0.7);
   if (sink < 30 && level > 0) {
     // It slumps into the sand: what has sunk is hidden by drawing it short.
     const piece = (px: number, top: number, w: number, h: number) => {
@@ -132,16 +136,16 @@ export function drawCastle(m: Pix, x: number, y: number, level: number, falling:
     if (level >= 8 && whole) teeth(m, x + 9, y - 17, 9);
     if (level >= 2) piece(x - 14, y - 8, 29, 8);
     piece(x - 18, y - 4, 37, 4);
-    if (level >= 10 && whole) { m.rect(x - 2, y - 8, 5, 8, 0x7a5a30); m.rect(x - 1, y - 9, 3, 1, 0x7a5a30); }
+    if (level >= 10 && whole) { m.rect(x - 2, y - 8, 5, 8, hole); m.rect(x - 1, y - 9, 3, 1, hole); }
     if (level >= 11 && whole) {
-      for (const [dx, dy] of [[-13, -12], [13, -12], [0, -19]]) m.rect(x + dx, y + dy, 2, 3, 0x7a5a30);
+      for (const [dx, dy] of [[-13, -12], [13, -12], [0, -19]]) m.rect(x + dx, y + dy, 2, 3, hole);
       m.rect(x - 9, y - 4, 3, 2, 0xffb3a1); m.rect(x + 7, y - 4, 3, 2, 0xffffff);
     }
     if (level >= CASTLE_TOP && whole) {
       m.rect(x, y - 38, 1, 13, 0x6e4228);
       for (let i = 0; i < 7; i++) m.rect(x + 1 + i, y - 38 + round(sin(t * 6 - i)), 1, 5, i % 4 < 2 ? 0xe8505b : 0xfff4e0);
     }
-  } else if (level === 0 && falling === undefined) { sand(m, x - 6, y - 3, 13, 3); m.rect(x - 3, y - 5, 7, 2, 0xe6c07a); }
+  } else if (level === 0 && falling === undefined) { sand(m, x - 6, y - 3, 13, 3); m.rect(x - 3, y - 5, 7, 2, CHRISTMAS ? 0xffffff : 0xe6c07a); }
   if (falling === undefined) return;
   // The wave
   const up = 32 * sin(Math.min(1, falling / CASTLE_FALLS) * Math.PI);
@@ -154,7 +158,7 @@ export function drawCastle(m: Pix, x: number, y: number, level: number, falling:
   }
 }
 export function drawDust(m: Pix, x: number, y: number, age: number) {
-  for (let i = 0; i < 6; i++) { const d = age * 22; m.rect(x + int(((i - 3) * d) / 4), y - int(d) + int(age * age * 40), 2, 2, 0xe6c07a, 1 - age / 0.7); }
+  for (let i = 0; i < 6; i++) { const d = age * 22; m.rect(x + int(((i - 3) * d) / 4), y - int(d) + int(age * age * 40), 2, 2, CHRISTMAS ? 0xffffff : 0xe6c07a, 1 - age / 0.7); }
 }
 
 // ------------------------------------------------------------------ swimming

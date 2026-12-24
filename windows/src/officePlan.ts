@@ -3,62 +3,119 @@
 
 // ------------------------------------------------------------------ floor plan
 
-export const OW = 560, OH = 360;
-export const ROOM_W = 180, WALL_H = 56, FLOOR_END = 262;
+export const OW = 560, OH = 424;
+/** The picture is bigger than the floor plan: sky above, sea and sand around. */
+export const IW = 624, IH = 480, ILEFT = 32, ITOP = 44;
+export const ROOM_W = 272, WALL_H = 72, FLOOR_END = 250;
+/** Christmas everywhere. Turn off to put it all away. */
+export const CHRISTMAS = true;
+/** The rooms with walls: two side by side. The beach in front of them is Room 3, and a boat on the water (0) is for people in no room. */
+export const INDOORS = [1, 2];
 export const idiv = (a: number, b: number) => Math.trunc(a / b);
-export const left = (room: number) => 5 + (room - 1) * 185;
-export const center = (room: number) => left(room) + 90;
+/** The beach is measured from the plan's own edge. */
+export const left = (room: number) => (room === 1 || room === 2 ? 5 + (room - 1) * 278 : 0);
+export const center = (room: number) => left(room) + 136;
 
 export interface P { x: number; y: number }
-export interface Spot { point: P; atDesk: boolean; sits: boolean }
-export const DESK_W = 68, DESK_H = 32;
-export const DESKS = [[10, 94], [102, 94], [10, 168], [102, 168]];
-export const SOFAS = [[150, 284], [344, 284]];
+export type Facing = "down" | "up" | "left" | "right";
+export interface Spot { point: P; atDesk: boolean; sits: boolean; faces: Facing }
+export interface Block { x: number; y: number; w: number; h: number }
+const block = (x: number, y: number, w: number, h: number): Block => ({ x, y, w, h });
+/** Room 1's big shared table, from the room's left edge. */
+export const TABLE = block(50, 134, 172, 34);
+export const TABLE_SEATS = [74, 112, 160, 198];
+/** Room 2's: two sofas facing each other, with a low table between and poufs behind it. */
+export const COUCHES = [block(48, 126, 30, 60), block(194, 126, 30, 60)];
+export const LOW_TABLE = block(112, 152, 48, 20);
+export const POUFS = [118, 154];
+/** The rows of deck chairs on the beach. */
+export const SOFAS = [[60, 318], [434, 276]];
 const SOFA_W = 66;
+export const PIER = block(374, 364, 28, 50);
+export const BOAT = block(422, 352, 156, 68);
+/** The way through the wall between the rooms. */
+export const ARCHWAY = { from: 114, to: 162 };
+/** Where a room's board hangs, for drawings. */
+export const boardAt = (room: number) => block(left(room) + (room === 1 ? 154 : 146), 9, 94, 55);
 
-/** Places for people in a room (0 is the lounge): chairs first, then standing room. */
-export function spots(room: number): Spot[] {
-  if (room === 0) {
-    const sofa = SOFAS.flatMap((s) => [11, 33, 55].map((d) => ({ point: { x: s[0] + d, y: s[1] + 19 }, atDesk: false, sits: true })));
-    const stand = [[56, 322], [240, 334], [320, 334], [505, 322], [120, 342], [440, 342], [280, 316], [200, 346], [360, 346], [520, 344]];
-    return [...sofa, ...stand.map(([x, y]) => ({ point: { x, y }, atDesk: false, sits: false }))];
-  }
-  const x0 = left(room);
-  const chairs = DESKS.flatMap((d) => [17, 51].map((o) => ({ point: { x: x0 + d[0] + o, y: d[1] - 2 }, atDesk: true, sits: true })));
-  const stand = [[70, 224], [110, 224], [90, 150], [50, 150], [130, 150], [90, 236]];
-  return [...chairs, ...stand.map(([x, y]) => ({ point: { x: x0 + x, y }, atDesk: false, sits: false }))];
+/** How many of a room's seats are taken first: those that show faces, or leave elbow room. */
+export const bestSeats = (room: number) => [5, 4, 6, 6][room];
+const ALL_SPOTS: Spot[][] = [0, 1, 2, 3].map((room) => {
+  const seat = (x: number, y: number, faces: Facing = "down", atDesk = false): Spot => ({ point: { x: left(room) + x, y }, atDesk, sits: true, faces });
+  const stand = (all: number[][]): Spot[] => all.map(([x, y]) => ({ point: { x: left(room) + x, y }, atDesk: false, sits: false, faces: "down" }));
+  if (room === 0) return [
+    ...[[438, 388], [492, 388], [546, 388], [479, 402], [533, 402], [452, 402], [506, 402], [558, 402], [465, 388], [519, 388]].map(([x, y]) => seat(x, y)),
+    ...stand([[386, 402], [394, 398], [380, 398]])];
+  if (room === 1) return [
+    ...TABLE_SEATS.map((x) => seat(x, TABLE.y - 2, "down", true)), ...TABLE_SEATS.map((x) => seat(x, 180, "up")),
+    ...stand([[110, 206], [166, 206], [118, 114], [30, 178], [238, 178], [200, 206]])];
+  if (room === 2) return [
+    seat(66, 146, "right"), seat(206, 146, "left"), seat(POUFS[0], 138), seat(POUFS[1], 138), seat(66, 172, "right"), seat(206, 172, "left"),
+    ...stand([[150, 106], [186, 106], [110, 198], [166, 198], [30, 154], [238, 154]])];
+  return [
+    ...SOFAS.flatMap((s) => [11, 33, 55].map((d) => seat(s[0] + d, s[1] + 19))),
+    ...stand([[120, 298], [398, 306], [422, 322], [38, 306], [206, 330], [358, 350], [60, 354], [546, 314], [150, 298], [238, 358]])];
+});
+/** Places for people in a room: seats first, then standing room. */
+export const spots = (room: number) => ALL_SPOTS[room];
+
+export const isIn = (b: Block, p: P) => p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h;
+export const isBoat = (p: P) => isIn(BOAT, p);
+export const isPier = (p: P) => isIn(PIER, p) && p.y >= 370;
+/** The room a point is in, without doorways, for clicks. */
+export const clickedRoom = (p: P) => (p.y >= FLOOR_END ? (isBoat(p) ? 0 : 3) : p.x < 280 ? 1 : 2);
+/** The same: 0 for the boat and the end of the pier, undefined in a doorway or further up the pier. */
+export function roomAt(p: P): number | undefined {
+  if (isBoat(p)) return 0;
+  if (isPier(p)) return p.y > 396 ? 0 : undefined;
+  if (p.y > 254) return 3;
+  return p.y > 232 ? undefined : clickedRoom(p);
 }
+/** Where the snow ends and the water begins: a bay on the right, for the boat. */
+export function shore(x: number) {
+  const q = Math.min(1, Math.max(0, (x - 392) / 50)), bay = 34 * q * q * (3 - 2 * q);
+  return 378 - bay - 50 * Math.pow(Math.min(1.05, Math.abs(x - 280) / 312), 14);
+}
+export const isSea = (p: P) => p.y > shore(p.x) - 5 && !isBoat(p) && !isPier(p);
 
-export const clickedRoom = (p: P) => (p.y >= FLOOR_END ? 0 : Math.min(3, Math.max(1, idiv(p.x - 2, 185) + 1)));
-/** The room a point is in, or undefined in a doorway. */
-export const roomAt = (p: P): number | undefined => (p.y > 266 ? 0 : p.y > 242 ? undefined : clickedRoom(p));
+/** What feet can't cross. */
+export const BLOCKS: Block[] = (() => {
+  const b = [block(0, 0, OW, WALL_H + 3), block(0, 0, 5, FLOOR_END), block(555, 0, 5, FLOOR_END),
+    block(277, 0, 6, ARCHWAY.from), block(277, ARCHWAY.to, 6, FLOOR_END - ARCHWAY.to)];
+  for (const room of INDOORS) {
+    const x = left(room);
+    // The front wall, either side of the doorway, and what stands along it.
+    b.push(block(x, 235, 120, 15), block(x + 152, 235, 120, 15));
+    b.push(block(x, 214, 30, 21), block(x + (room === 1 ? 196 : 176), 214, room === 1 ? 76 : 96, 21));
+  }
+  const x1 = left(1), x2 = left(2);
+  b.push(block(x1 + TABLE.x, TABLE.y, TABLE.w, 52), block(x1 + 20, 72, 52, 24), block(x1 + 138, 72, 96, 26));
+  for (const f of [...COUCHES, LOW_TABLE]) b.push(block(x2 + f.x, f.y, f.w, f.h));
+  b.push(block(x2 + 74, 72, 40, 25));
+  // The beach
+  for (const s of SOFAS) b.push(block(s[0] - 3, s[1] + 4, SOFA_W + 6, 17));
+  b.push(block(4, 256, 44, 28), block(0, 0, 1, OH), block(OW - 1, 0, 1, OH));
+  // The water, but for the pier
+  b.push(block(0, 367, 372, 57), block(0, 356, 26, 20), block(404, 336, 156, 88), block(524, 320, 36, 20), block(372, 410, 32, 14));
+  return b;
+})();
 
 const CELL = 4, COLS = OW / CELL, ROWS = OH / CELL;
 /** Where feet can go, as a coarse grid. */
-export const open: boolean[] = (() => {
-  const b: number[][] = [[0, 0, OW, WALL_H + 3], [0, 355, OW, 5], [0, 0, 1, OH], [OW - 1, 0, 1, OH], [4, 268, 44, 28], [512, 268, 44, 28]];
-  for (let wall = 0; wall <= 3; wall++) b.push([wall * 185, 0, 5, FLOOR_END]);
-  for (let room = 1; room <= 3; room++) {
-    const x = left(room);
-    for (const d of DESKS) b.push([x + d[0], d[1], DESK_W, DESK_H]);
-    b.push([x, 247, 74, 15], [x + 106, 247, 74, 15], [x + 2, 226, 46, 18], [x + 132, 226, 46, 18]);
-  }
-  for (const s of SOFAS) b.push([s[0] - 3, s[1] + 4, SOFA_W + 6, 17]);
-  const grid: boolean[] = [];
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const x = c * CELL + 2, y = r * CELL + 2;
-    grid.push(!b.some(([bx, by, bw, bh]) => x > bx - 5 && x < bx + bw + 5 && y > by - 1 && y < by + bh + 2));
-  }
-  return grid;
-})();
+const reaches = (all: Block[], i: number) => {
+  // People are about 10 wide at the feet.
+  const x = (i % COLS) * CELL + 2, y = idiv(i, COLS) * CELL + 2;
+  return all.some((b) => x > b.x - 5 && x < b.x + b.w + 5 && y > b.y - 1 && y < b.y + b.h + 2);
+};
+export const open: boolean[] = Array.from({ length: COLS * ROWS }, (_, i) => !reaches(BLOCKS, i));
 // Things in the open that people walk round. Not part of the shared floor plan, where
 // older versions may still place someone, so standing there stays allowed.
 export const free: boolean[] = (() => {
-  const things = [[117, 290, 22, 7], [423, 285, 22, 6], [270, 316, 20, 8], [487, 332, 28, 9], ...[1, 2, 3].map((n) => [left(n) + 80, 79, 20, 5])];
-  return open.map((ok, i) => {
-    const x = (i % COLS) * CELL + 2, y = idiv(i, COLS) * CELL + 2;
-    return ok && !things.some(([bx, by, bw, bh]) => x > bx - 5 && x < bx + bw + 5 && y > by - 1 && y < by + bh + 2);
-  });
+  const things = [block(86, 279, 20, 7), block(352, 324, 22, 6), block(148, 320, 20, 8), block(466, 314, 28, 8), // snowman, music, fire, castle
+    block(512, 294, 40, 7), block(356, 291, 26, 5), block(228, 303, 104, 5), // hammock, signpost, net
+    block(left(1) + 63, 227, 10, 4), block(left(2) + 69, 226, 38, 5)]; // coin, four in a row
+  if (CHRISTMAS) things.push(block(187, 280, 18, 7));
+  return open.map((ok, i) => ok && !reaches(things, i));
 })();
 const cellOf = (p: P) => (p.x >= 0 && p.y >= 0 && p.x < OW && p.y < OH ? idiv(p.y, CELL) * COLS + idiv(p.x, CELL) : -1);
 const middle = (i: number): P => ({ x: (i % COLS) * CELL + 2, y: idiv(i, COLS) * CELL + 2 });
@@ -123,28 +180,36 @@ export function path(a: P, b: P, clear = false): P[] {
 
 // ------------------------------------------------------------------ things to use
 
-/** Where each room's ball lies at first (0 is the beach's). */
-export const ballHome = (zone: number): P => (zone === 0 ? { x: 100, y: 344 } : { x: left(zone) + 118, y: 234 });
-/** The hammock in room 3. */
-export const BED: P = { x: left(3) + 154, y: 232 };
+/** Where each room's ball lies at first. */
+export const ballHome = (zone: number): P =>
+  zone === 0 ? { x: 390, y: 402 } : zone === 3 ? { x: 206, y: 358 } : { x: left(zone) + (zone === 1 ? 108 : 98), y: zone === 1 ? 218 : 206 };
+/** The hammock. */
+export const BED: P = { x: 532, y: 288 };
 /** Where to stand for a drink, best first. */
 export const drinkSpots = (zone: number): P[] =>
-  zone === 0 ? [{ x: 58, y: 290 }, { x: 58, y: 306 }] : [{ x: left(zone) + 58, y: 238 }, { x: left(zone) + 58, y: 224 }];
+  zone === 3 ? [{ x: 58, y: 278 }, { x: 58, y: 294 }] : [{ x: left(zone) + 38, y: 226 }, { x: left(zone) + 38, y: 210 }];
 export const atDrinks = (p: P, zone: number) => drinkSpots(zone).some((s) => near(s, p) < 2);
 export function drinksAt(p: P): number | undefined {
-  if (p.y >= 250) return p.x < 50 && p.y < 298 ? 0 : undefined;
-  if (p.y < 206 || p.y >= 246) return undefined;
-  return [1, 2, 3].find((n) => p.x >= left(n) + 28 && p.x < left(n) + 47);
+  if (isIn(block(0, 240, 50, 46), p)) return 3;
+  return INDOORS.find((n) => isIn(block(left(n) + 17, 194, 14, 40), p));
 }
-export const isBed = (p: P) => p.x >= BED.x - 25 && p.x < BED.x + 26 && p.y >= 208 && p.y < 246;
+export const coffeeAt = (p: P) => INDOORS.find((n) => isIn(block(left(n) + 3, 194, 14, 40), p));
+export const isBed = (p: P) => isIn(block(506, 262, 52, 40), p);
+/** Where a room's mirror ball hangs. */
+export const mirrorBallX = (room: number) => left(room) + (room === 1 ? 114 : 122);
+/** Where to stand to decorate a room's tree, best first. */
+export const treeSpots = (room: number): P[] =>
+  room === 3 ? [{ x: 178, y: 282 }, { x: 178, y: 266 }] : [{ x: left(room) + 250, y: 194 }, { x: left(room) + 234, y: 194 }];
+/** The tree's top left corner. */
+export const tree = (room: number): P => (room === 3 ? { x: 184, y: 247 } : { x: left(room) + 244, y: 193 });
+export const treeAt = (p: P) => (CHRISTMAS ? [1, 2, 3].find((n) => isIn(block(tree(n).x, tree(n).y, 24, 40), p)) : undefined);
 /** Which row of deck chairs a point is on. */
 export function sofaAt(p: P): number | undefined {
-  const i = SOFAS.findIndex(([x, y]) => p.x >= x - 3 && p.x < x + 69 && p.y >= y - 6 && p.y < y + 24);
+  const i = SOFAS.findIndex(([x, y]) => isIn(block(x - 3, y - 6, 72, 30), p));
   return i < 0 ? undefined : i;
 }
 export const near = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
 export const same = (a: P, b: P) => a.x === b.x && a.y === b.y;
-export type Facing = "down" | "up" | "left" | "right";
 
 // ------------------------------------------------------------------ people
 
@@ -162,6 +227,8 @@ export interface Person {
   react?: string; reactN?: number;
   /** An activity, and what they have in hand. */
   act?: string; item?: string; itemN?: number;
+  /** What came out of today's gift, if they have it on. */
+  wear?: string;
 }
 
 /** Worked out from the id in upper case, like the Mac, so looks and seats match. */
@@ -184,20 +251,19 @@ export function places(people: Person[]): Map<string, Spot> {
       if (p.lie && room === 3 && near(t, BED) < 1.5) {
         // One at a time in the hammock.
         if ([...out.values()].some((s) => same(s.point, BED))) rest.push(p);
-        else out.set(p.id, { point: BED, atDesk: false, sits: true });
+        else out.set(p.id, { point: BED, atDesk: false, sits: true, faces: "down" });
         continue;
       }
       const i = all.findIndex((s) => s.sits && Math.hypot(s.point.x - t.x, s.point.y - t.y) < 1.5);
       if (i >= 0 && !taken.has(i)) { taken.add(i); out.set(p.id, all[i]); }
-      else if (i < 0 && isOpen(t)) out.set(p.id, { point: t, atDesk: false, sits: false });
+      else if (i < 0 && isOpen(t)) out.set(p.id, { point: t, atDesk: false, sits: false, faces: "down" });
       else rest.push(p);
     }
     for (const p of rest) {
-      const first = hashID(p.id) % chairs;
-      let free = -1;
-      for (let k = 0; k < chairs && free < 0; k++) if (!taken.has((first + k) % chairs)) free = (first + k) % chairs;
-      for (let k = chairs; k < all.length && free < 0; k++) if (!taken.has(k)) free = k;
-      if (free < 0) free = chairs;
+      const best = bestSeats(room), first = hashID(p.id) % best, order: number[] = [];
+      for (let k = 0; k < best; k++) order.push((first + k) % best);
+      for (let k = best; k < all.length; k++) order.push(k);
+      const free = order.find((k) => !taken.has(k)) ?? chairs;
       taken.add(free);
       out.set(p.id, all[free]);
     }
