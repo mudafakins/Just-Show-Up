@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         ColorSelfTest.runIfAsked()
+        JoinSelfTest.runIfAsked()
         #endif
         // Always dark: menus, popover and windows ignore the Mac's light mode.
         NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -109,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         runHandsSelfTestIfAsked()
         runOfficeSelfTestIfAsked()
         runFestiveSelfTestIfAsked()
+        runBoardSelfTestIfAsked()
         #endif
         #if DEBUG
         RingSelfTest.runIfAsked(team: team)
@@ -1404,6 +1406,49 @@ extension AppDelegate {
                 (office.roster, office.send) = was
                 now = max(now, Date())
             }
+        }
+    }
+
+    /// `--board-selftest <folder>`: lines must show on the open close-up as they're drawn, mine
+    /// and a teammate's, with nothing else changing.
+    @MainActor func runBoardSelfTestIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--board-selftest"), i + 1 < args.count else { return }
+        let folder = URL(fileURLWithPath: args[i + 1])
+        Task { @MainActor in
+            let office = team.games.office, me = UUID(), mate = UUID()
+            OfficeSounds.isOn = false
+            office.savesChoices = false
+            office.sayHi = {}; office.send = { _ in }; office.join = { _ in }; office.leave = {}
+            office.myID = { me }
+            office.roster = { [OfficePerson(id: me, name: "Me", shirt: 0xff5c8a, room: 1)] }
+            OfficeWindow.shared.show(office, team: team, activate: false)
+            try? await Task.sleep(for: .seconds(1.5))
+            office.screen = .board(1)
+            try? await Task.sleep(for: .seconds(1.5))
+            /// How much of the board (dark, in the middle of the window) is drawn on.
+            @MainActor func ink(_ name: String) async -> Int {
+                let url = folder.appendingPathComponent(name + ".png")
+                await snap(OfficeWindow.shared.nsWindow, to: url)
+                guard let data = try? Data(contentsOf: url), let rep = NSBitmapImageRep(data: data) else { return -1 }
+                let w = Double(rep.pixelsWide), h = Double(rep.pixelsHigh)
+                var n = 0
+                for y in stride(from: Int(h * 0.2), to: Int(h * 0.68), by: 3) { for x in stride(from: Int(w * 0.12), to: Int(w * 0.88), by: 3) {
+                    if let c = rep.colorAt(x: x, y: y), c.greenComponent > 0.45 { n += 1 }
+                } }
+                return n
+            }
+            let was = await ink("board-0")
+            for x in stride(from: 100, through: 900, by: 20) { office.draw(1, x, 150, colour: 3) }
+            try? await Task.sleep(for: .seconds(0.3))
+            let mine = await ink("board-1-mine")
+            print("BOARD-SELFTEST \(was == 0 && mine > 200 ? "ok  " : "FAIL") my line shows while I'm still drawing it (\(was) to \(mine))")
+            office.endLine()
+            office.receive(OfficeSignal(kind: "board", from: mate, board: .init(room: 1, wipes: 0, lines: [.init(id: "m", by: mate, n: 9, c: 4, p: [100, 400, 900, 400])])))
+            try? await Task.sleep(for: .seconds(0.3))
+            let theirs = await ink("board-2-theirs")
+            print("BOARD-SELFTEST \(theirs > mine + 200 ? "ok  " : "FAIL") so does a teammate's (\(mine) to \(theirs))")
+            exit(0)
         }
     }
 

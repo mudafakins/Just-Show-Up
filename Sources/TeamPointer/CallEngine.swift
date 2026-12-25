@@ -44,6 +44,12 @@ final class CallEngine {
     /// Whether I'm audibly speaking (for lowering my raised hand once I talk).
     var onSelfSpeaking: ((Bool) -> Void)?
 
+    /// The sound stopped and couldn't be started again.
+    var onSoundFailed: (() -> Void)?
+
+    private var soundWatch: Task<Void, Never>?
+    /// Joins still connecting, abandoned ones too.
+    private var connecting = 0
     private var room: Room?
     private var relay: Relay?
     private var sharePublication: LocalTrackPublication?
@@ -78,20 +84,74 @@ final class CallEngine {
                 red: true
             )
         ))
+        let stale = self.room
         self.relay = relay
         self.room = room
-        try await room.connect(url: url, token: token)
-        myID = room.localParticipant.identity.flatMap { UUID(uuidString: $0.stringValue) }
-        try await room.localParticipant.setMicrophone(enabled: true)
+        await stale?.disconnect()
+        // A join I abandoned can't be stopped while it's connecting. If it got through after
+        // this one, the server would drop this one in its favour, so let it finish first.
+        for _ in 0 ..< 40 where connecting > 0 && self.room === room { try? await Task.sleep(for: .seconds(0.1)) }
+        guard self.room === room else { throw CancellationError() }
+        connecting += 1
+        do {
+            defer { connecting -= 1 }
+            // I may leave or pick another room while any of this is still going on.
+            try await room.connect(url: url, token: token)
+            guard self.room === room else { throw CancellationError() }
+            myID = room.localParticipant.identity.flatMap { UUID(uuidString: $0.stringValue) }
+            try await room.localParticipant.setMicrophone(enabled: true)
+            guard self.room === room else { throw CancellationError() }
+        } catch {
+            // Close this connection only: a newer one may already be up.
+            if self.room === room { await disconnect() } else { await room.disconnect() }
+            throw error
+        }
         reportParticipants()
+        watchSound(in: room)
     }
 
+    /// False if the microphone couldn't be switched.
+    func setMuted(_ muted: Bool) async -> Bool {
+        guard let room else { return true }
+        do { try await room.localParticipant.setMicrophone(enabled: !muted); return true } catch { return false }
+    }
 
-    func setMuted(_ muted: Bool) async {
-        _ = try? await room?.localParticipant.setMicrophone(enabled: !muted)
+    // MARK: Keeping the sound going
+
+    /// Both what I hear and what I say run through one sound engine. If macOS stops it (a
+    /// headset or screen that comes or goes can do that), the call goes silent both ways
+    /// while everything still looks connected, so check on it and start it again.
+    private func watchSound(in room: Room) {
+        soundWatch?.cancel()
+        soundWatch = Task { [weak self] in
+            var watch = SoundWatch()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled, self.room === room else { return }
+                let needed = room.connectionState == .connected && (room.localParticipant.isMicrophoneEnabled()
+                    || room.remoteParticipants.values.contains { $0.audioTracks.contains { $0.isSubscribed && !$0.isMuted } })
+                // These wait for the sound thread, so not on the main one.
+                let running = await Task.detached { AudioManager.shared.isEngineRunning }.value
+                guard !Task.isCancelled, self.room === room else { return }
+                switch watch.look(needed: needed, running: running) {
+                case .nothing: break
+                case .restart(let simpler):
+                    await Task.detached {
+                        try? AudioManager.shared.setEngineAvailability(.none)
+                        // Apple's voice processing is what fails on some mixes of microphone and
+                        // speakers; the call's own echo removal takes over without it.
+                        if simpler { try? AudioManager.shared.setPlatformVoiceProcessingAllowed(false) }
+                        try? AudioManager.shared.setEngineAvailability(.default)
+                    }.value
+                case .giveUp: self.onSoundFailed?()
+                }
+            }
+        }
     }
 
     func disconnect() async {
+        soundWatch?.cancel()
+        soundWatch = nil
         let old = room
         room = nil
         relay = nil
@@ -357,10 +417,71 @@ final class CallEngine {
         guard disconnected === room else { return }
         room = nil
         relay = nil
+        soundWatch?.cancel()
+        soundWatch = nil
         cleanUpSharing()
         onDisconnected?()
     }
 }
+
+/// Decides when a silent call needs its sound started again.
+struct SoundWatch {
+    enum Step: Equatable { case nothing, restart(simpler: Bool), giveUp }
+    private var silent = 0, tries = 0
+
+    /// Called every couple of seconds. Changing headphones stops the sound for a moment,
+    /// so only the second silent look in a row counts.
+    mutating func look(needed: Bool, running: Bool) -> Step {
+        guard needed, !running else {
+            silent = 0
+            if running { tries = 0 }
+            return .nothing
+        }
+        silent += 1
+        guard silent >= 2 else { return .nothing }
+        silent = 0
+        tries += 1
+        return tries <= 2 ? .restart(simpler: tries == 2) : tries == 3 ? .giveUp : .nothing
+    }
+}
+
+#if DEBUG
+/// `--join-selftest`: joins that overlap, against a server on port 47811 that hangs up after 2 seconds, and the sound check.
+@MainActor
+enum JoinSelfTest {
+    static func runIfAsked() {
+        guard CommandLine.arguments.contains("--join-selftest") else { return }
+        Task { @MainActor in
+            func check(_ what: String, _ ok: Bool) { print("JOIN-SELFTEST \(ok ? "ok  " : "FAIL") \(what)") }
+            let engine = CallEngine()
+            var ended: [String] = []
+            func join(_ name: String) { Task { do { try await engine.connect(url: "ws://127.0.0.1:47811", token: name); ended.append(name + " joined") } catch { ended.append(name) } } }
+            join("a"); try? await Task.sleep(for: .seconds(0.5))
+            check("the first join is still connecting", engine.isOpen && ended.isEmpty)
+            let first = engine.currentID
+            await engine.disconnect()
+            try? await Task.sleep(for: .seconds(1)); join("b"); try? await Task.sleep(for: .seconds(0.1))
+            let second = engine.currentID
+            check("the second has its own connection", second != nil && second != first)
+            for _ in 0 ..< 400 where ended.isEmpty { try? await Task.sleep(for: .seconds(0.05)) }
+            check("the first join failing late leaves the second alone (\(ended))", ended == ["a"] && engine.currentID == second)
+            for _ in 0 ..< 360 where ended.count < 2 { try? await Task.sleep(for: .seconds(0.05)) }
+            check("the second closes itself when it fails (\(ended))", ended == ["a", "b"] && !engine.isOpen)
+            var w = SoundWatch()
+            let steps = [(true, true), (true, false), (true, true), (true, false), (true, false), (true, false), (true, false), (true, false), (true, false), (true, false), (true, false)].map { w.look(needed: $0.0, running: $0.1) }
+            check("silent sound: a blip is fine, then restart, simpler, and say so once", steps == [.nothing, .nothing, .nothing, .nothing, .restart(simpler: false), .nothing, .restart(simpler: true), .nothing, .giveUp, .nothing, .nothing])
+            var alone = SoundWatch()
+            check("muted with nobody talking is not a problem", (0 ..< 9).allSatisfy { _ in alone.look(needed: false, running: false) == .nothing })
+            exit(0)
+        }
+    }
+}
+
+extension CallEngine {
+    var isOpen: Bool { room != nil }
+    var currentID: ObjectIdentifier? { room.map(ObjectIdentifier.init) }
+}
+#endif
 
 /// LiveKit calls its delegate on background threads; this hops back to the main actor.
 private final class Relay: RoomDelegate, @unchecked Sendable {

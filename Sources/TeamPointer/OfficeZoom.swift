@@ -613,14 +613,18 @@ struct OfficeBoardSurface: View {
     var body: some View {
         GeometryReader { geo in
             let sx = geo.size.width / Double(OfficeBoard.width), sy = geo.size.height / Double(OfficeBoard.height)
-            Canvas { canvas, _ in
-                for line in office.play.boards[room].ordered {
-                    var path = Path()
-                    for i in stride(from: 0, to: line.p.count, by: 2) {
-                        let p = CGPoint(x: Double(line.p[i]) * sx, y: Double(line.p[i + 1]) * sy)
-                        if i == 0 { path.move(to: p); if line.p.count == 2 { path.addLine(to: CGPoint(x: p.x + 0.1, y: p.y)) } } else { path.addLine(to: p) }
+            // The lines aren't published, so look at them all the time, like every other close-up.
+            TimelineView(.animation) { _ in
+                let lines = office.play.boards[room].ordered
+                Canvas { canvas, _ in
+                    for line in lines {
+                        var path = Path()
+                        for i in stride(from: 0, to: line.p.count, by: 2) {
+                            let p = CGPoint(x: Double(line.p[i]) * sx, y: Double(line.p[i + 1]) * sy)
+                            if i == 0 { path.move(to: p); if line.p.count == 2 { path.addLine(to: CGPoint(x: p.x + 0.1, y: p.y)) } } else { path.addLine(to: p) }
+                        }
+                        canvas.stroke(path, with: .color(Self.shade(OfficeBoard.colours[line.c])), style: StrokeStyle(lineWidth: max(2, 6 * sx), lineCap: .round, lineJoin: .round))
                     }
-                    canvas.stroke(path, with: .color(Self.shade(OfficeBoard.colours[line.c])), style: StrokeStyle(lineWidth: max(2, 6 * sx), lineCap: .round, lineJoin: .round))
                 }
             }
             .background(Self.shade(0x151a30))

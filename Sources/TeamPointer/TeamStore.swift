@@ -159,6 +159,8 @@ final class TeamStore: ObservableObject {
     private var networkKey: String?
     private var isReconnecting = false
     private let engine = CallEngine()
+    /// Goes up each time I join or leave, so a slow join knows it's no longer wanted.
+    private var joinAttempt = 0
     /// Coin flip and table tennis with the people in my room.
     let games = GameStore()
 
@@ -266,6 +268,9 @@ final class TeamStore: ObservableObject {
             return self.teammates.first { $0.id == id }?.name ?? "Teammate"
         }
 
+        engine.onSoundFailed = { [weak self] in
+            self?.joinFailed("The call's sound stopped. Check your microphone and speakers in System Settings → Sound, then leave the room and join again.")
+        }
         engine.onDisconnected = { [weak self] in
             guard let self, self.call != nil else { return }
             self.call = nil
@@ -718,48 +723,60 @@ final class TeamStore: ObservableObject {
         isDrawingOnOwnScreen = false
         let room = "\(teamID.uuidString.lowercased()):room\(number)"
         call = CallState(room: room, number: number)
+        joinAttempt += 1
+        let attempt = joinAttempt
         Task {
             if switching { await engine.disconnect() }
-            guard await joinAudio(room: room) else { return }
+            guard await joinAudio(room: room, attempt: attempt) else { return }
             // Keep my mute setting when moving between rooms.
-            if isMuted { await engine.setMuted(true) }
+            if isMuted { _ = await engine.setMuted(true) }
             await updatePresence()
         }
     }
 
     /// Gets a pass from the server and connects the microphone. False if it failed
     /// or I left while connecting.
-    private func joinAudio(room: String) async -> Bool {
+    private func joinAudio(room: String, attempt: Int) async -> Bool {
         guard let client else { return false }
+        // Not the room's name: I may have left and come back to the same one.
+        func isCurrent() -> Bool { attempt == joinAttempt && call != nil }
         guard await CallEngine.requestMicrophone() else {
+            guard attempt == joinAttempt else { return false }
             call = nil
-            errorMessage = "Microphone access is off. Allow it in System Settings → Privacy & Security → Microphone."
+            joinFailed("Microphone access is off. Allow it in System Settings → Privacy & Security → Microphone.")
             return false
         }
         do {
             let pass: CallPass = try await client.functions.invoke(
                 "livekit-token", options: .init(body: ["room": room])
             )
-            guard call?.room == room else { return false }
+            guard isCurrent() else { return false }
             try await engine.connect(url: pass.url, token: pass.token)
         } catch {
-            await engine.disconnect()
-            if call?.room == room { call = nil }
-            errorMessage = "Couldn't join the room: \(friendlyMessage(error))"
+            // The engine closed its own connection; a newer join is none of my business.
+            guard attempt == joinAttempt else { return false }
+            let left = call == nil && error is CancellationError
+            call = nil
+            if !left { joinFailed("Couldn't join the room: \(friendlyMessage(error))") }
             return false
         }
-        guard call?.room == room else {
-            // Left or switched rooms while we were connecting.
-            return false
-        }
+        // Left or switched rooms while we were connecting.
+        guard isCurrent() else { return false }
         call?.isConnecting = false
         joinedAt = Date()
         Sounds.play(.join)
         return true
     }
 
+    /// Says why on the panel, and in the office, where I may have clicked the room.
+    private func joinFailed(_ message: String) {
+        errorMessage = message
+        games.office.say(message, 10)
+    }
+
     func leaveRoom() {
         guard call != nil else { return }
+        joinAttempt += 1
         call = nil
         Sounds.play(.leave)
         cancelAllCalls()
@@ -885,7 +902,12 @@ final class TeamStore: ObservableObject {
         isMuted.toggle()
         let muted = isMuted
         Sounds.play(muted ? .muted : .unmuted)
-        Task { await engine.setMuted(muted) }
+        let attempt = joinAttempt
+        Task {
+            guard await !engine.setMuted(muted), attempt == joinAttempt, isMuted == muted else { return }
+            isMuted = !muted
+            joinFailed(muted ? "Couldn't mute the microphone. Leave the room to be sure." : "The microphone didn't start, so you're still muted. Check it in System Settings → Sound.")
+        }
     }
 
     // MARK: Raise hand

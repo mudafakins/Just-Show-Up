@@ -480,6 +480,9 @@ function clearCallerGone() {
 
 // ---------------------------------------------------------------- rooms (LiveKit)
 
+/** Goes up each time I join or leave, so a slow join knows it's no longer wanted. */
+let joinAttempt = 0;
+
 function joinRoom(n: number) {
   if (!S.teamID || !ROOMS.includes(n) || S.call?.number === n) return;
   const switching = !!S.call;
@@ -492,14 +495,17 @@ function joinRoom(n: number) {
   S.call = { room: name, number: n, connecting: true, connected: new Set() };
   clearHands();
   render();
+  const attempt = ++joinAttempt;
   void (async () => {
     if (switching) await disconnectRoom();
-    if (await connectRoom(name)) await updatePresence();
+    if (await connectRoom(name, attempt)) await updatePresence();
   })();
 }
 
-async function connectRoom(name: string): Promise<boolean> {
+async function connectRoom(name: string, attempt: number): Promise<boolean> {
   if (!sb) return false;
+  // Not the room's name: I may have left and come back to the same one.
+  const isCurrent = () => attempt === joinAttempt && !!S.call;
   const { data, error } = await sb.functions.invoke("livekit-token", { body: { room: name } });
   if (error) {
     let message = error.message;
@@ -509,12 +515,13 @@ async function connectRoom(name: string): Promise<boolean> {
     } catch {
       /* keep the generic message */
     }
-    if (S.call?.room === name) S.call = undefined;
+    if (!isCurrent()) return false;
+    S.call = undefined;
     S.error = `Couldn't join the room: ${message}`;
     render();
     return false;
   }
-  if (S.call?.room !== name) return false;
+  if (!isCurrent()) return false;
 
   const lk = new Room({
     adaptiveStream: false,
@@ -535,17 +542,18 @@ async function connectRoom(name: string): Promise<boolean> {
   try {
     await lk.connect(data.url, data.token);
   } catch (e) {
-    await disconnectRoom();
-    if (S.call?.room === name) S.call = undefined;
+    await closeRoom(lk);
+    if (attempt !== joinAttempt) return false;
+    S.call = undefined;
     S.error = `Couldn't join the room: ${errorText(e)}`;
     render();
     return false;
   }
-  if (S.call?.room !== name) {
-    await disconnectRoom();
+  if (!isCurrent() || room !== lk) {
+    await closeRoom(lk);
     return false;
   }
-  S.call.connecting = false;
+  S.call!.connecting = false;
   joinedAt = performance.now();
   playSound("join");
   // A missing or blocked microphone shouldn't keep you out of the room:
@@ -555,6 +563,7 @@ async function connectRoom(name: string): Promise<boolean> {
     try {
       await lk.localParticipant.setMicrophoneEnabled(true);
     } catch (e) {
+      if (room !== lk) return false;
       S.muted = true;
       S.notice = micProblem(e);
     }
@@ -664,6 +673,12 @@ function wireRoom(lk: Room) {
   });
 }
 
+/** Closes one connection: a newer one may already be up, and stays. */
+async function closeRoom(lk: Room) {
+  if (room === lk) await disconnectRoom();
+  else await lk.disconnect();
+}
+
 async function disconnectRoom() {
   const old = room;
   room = undefined;
@@ -674,6 +689,7 @@ async function disconnectRoom() {
 
 function leaveRoom() {
   if (!S.call) return;
+  joinAttempt++;
   S.call = undefined;
   clearHands();
   playSound("leave");
