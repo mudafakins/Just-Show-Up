@@ -21,7 +21,10 @@ import { type Person, SHIRTS } from "./officePlan";
 import { type OfficeSignal, pointIn, readSignal, refNow, Shared } from "./officeShared";
 import { redrawSoundboard, soundboardCard, toggleFavourite } from "./soundboard";
 import { playSound, sounds } from "./sounds";
-import { autoUpdate, checkForUpdate, installIfIdle, installUpdate, update, updateBusy } from "./updater";
+import { getVersion } from "@tauri-apps/api/app";
+import { saveAfterUpdate, takeAfterUpdate } from "./afterUpdate";
+import { placeBanner } from "./officeBanner";
+import { autoUpdate, checkForUpdate, installIfIdle, update, updateBusy, updateNow, updateWorking } from "./updater";
 
 // ---------------------------------------------------------------- model
 
@@ -150,7 +153,41 @@ async function start() {
 
 async function enterTeamIfMember() {
   await reloadTeam();
-  if (S.phase === "team") await joinPresence();
+  if (S.phase === "team") {
+    await joinPresence();
+    returnAfterUpdate();
+  }
+}
+
+// ---------------------------------------------------------------- updating in a call
+
+/** Set when this start follows an update I asked for. */
+let afterUpdate = takeAfterUpdate();
+const justUpdated = !!afterUpdate;
+
+/** Notes the room I'm in and leaves the call, just before restarting for an update. */
+async function prepareForUpdate() {
+  saveAfterUpdate({ room: S.call?.number, muted: !!S.call && S.muted });
+  if (!S.call) return;
+  joinAttempt++;
+  S.call = undefined;
+  clearHands();
+  cancelAllCalls();
+  render();
+  // Not worth holding the update up for.
+  await Promise.race([disconnectRoom(), new Promise((r) => setTimeout(r, 2_000))]);
+}
+
+/** Back into the room I was in when I clicked Update, still muted if I was. */
+function returnAfterUpdate() {
+  const back = afterUpdate;
+  afterUpdate = undefined;
+  if (!back?.room || S.call) return;
+  S.muted = back.muted;
+  const said = S.notice;
+  joinRoom(back.room);
+  S.notice = said;
+  render();
 }
 
 /** Loads my profile, teammates and the team code (row-level security limits rows to my team). */
@@ -1253,7 +1290,18 @@ function render() {
   if (S.phase !== built) buildSkeleton();
   if (S.phase === "team") renderTeam();
   if (S.phase === "welcome") renderWelcome();
-  panelEl.querySelector(".gear")?.classList.toggle("has-update", !!update.available);
+  const updateEl = panelEl.querySelector<HTMLButtonElement>(".update");
+  if (updateEl) {
+    updateEl.classList.toggle("has-update", !!update.available && !updateWorking());
+    updateEl.classList.toggle("working", updateWorking());
+    updateEl.disabled = updateWorking();
+    updateEl.title = updateWorking()
+      ? "Updating…"
+      : update.available
+        ? `Update to ${update.available.version}${S.call ? ". You'll be back in the room right after" : ""}`
+        : `Check for updates (you have ${update.current})`;
+    updateEl.setAttribute("aria-label", updateEl.title);
+  }
   panelEl.querySelector(".sboard")?.classList.toggle("on", !!menuEl?.classList.contains("soundboard"));
   const dnd = panelEl.querySelector<HTMLElement>(".dnd");
   if (dnd) {
@@ -1304,7 +1352,7 @@ function buildSkeleton() {
     });
   } else {
     panelEl.innerHTML = `
-      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+      <div class="header">Just Show Up!<button class="gear" data-action="gear" title="Settings">⚙︎</button><button class="update" data-action="update"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v9.5M8.2 12.9l3.8 3.8 3.8-3.8"/></svg></button><button class="sboard" data-action="soundboard" title="Soundboard"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></button><button class="dnd" data-action="dnd" title="Do Not Disturb"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
       <div class="pad inline" id="name-wrap" hidden>
         <input id="name-input" placeholder="Your name" />
         <button class="btn primary" data-action="save-name">Save</button>
@@ -1479,7 +1527,17 @@ function callBar(call: CallState) {
 
 const SPEAKER_ICON = `<svg viewBox="0 0 24 24" width="11" height="11"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
-const OFFICE_ICON = `<svg viewBox="0 0 24 24" width="13" height="13"><path d="M4 21V4.5A1.5 1.5 0 0 1 5.5 3h8A1.5 1.5 0 0 1 15 4.5V21M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21M2.5 21h19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 7.5h3M8 11.5h3M8 15.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+/** Opens the virtual office: a picture of the cabin, with the faces of whoever is in a room. */
+function officeButton() {
+  const inside = [...(S.call && S.me ? [S.me] : []), ...ROOMS.flatMap(teammatesIn)];
+  const names = inside.map((t) => (t.id === S.me?.id ? "you" : firstName(t.name))).join(", ");
+  const people = inside.length
+    ? `<span class="faces">${inside.slice(0, 5).map(miniAvatar).join("")}${inside.length > 5 ? `<span class="more">+${inside.length - 5}</span>` : ""}</span>`
+    : `<span class="step">Step inside →</span>`;
+  return `<button class="office-button" data-action="office" title="See everyone in the rooms, walk around and hang out" aria-label="${esc(
+    names ? `Virtual Office, with ${names} in the rooms` : "Virtual Office",
+  )}"><b>Virtual Office</b>${people}</button>`;
+}
 
 /** One always-open voice room, as a tile: who's inside, click to drop in. */
 function roomTile(n: number) {
@@ -1573,13 +1631,14 @@ function renderTeam() {
   html += `<div class="section">Rooms</div>`;
   if (S.call) html += callBar(S.call);
   html += `<div class="tiles">${ROOMS.map(roomTile).join("")}</div>`;
-  html += `<button class="office-button" data-action="office" title="See everyone in the rooms, walk around and hang out">${OFFICE_ICON}<span>Virtual Office</span><i>↗</i></button>`;
+  html += officeButton();
   html += `<div class="section">Team <span>· ${online} online</span></div>`;
   if (S.notice) html += `<div class="notice">${esc(S.notice)}</div>`;
   if (S.me) html += meRow(S.me);
   html += sorted.map(teammateRow).join("");
   if (S.error) html += `<div class="error">${esc(S.error)}</div>`;
   dyn.innerHTML = html;
+  placeBanner(dyn.querySelector(".office-button"));
 }
 
 // ---------------------------------------------------------------- menus
@@ -1669,9 +1728,7 @@ function gearMenu(anchor: HTMLElement) {
      <button data-action="leave-team">Leave Team</button><hr />
      ${
        update.available
-         ? S.call
-           ? `<button disabled>Update to ${esc(update.available.version)} (leave the room first)</button>`
-           : `<button data-action="install-update" ${updateBusy() ? "disabled" : ""}>Update to ${esc(update.available.version)}…</button>`
+         ? `<button data-action="update" ${updateWorking() ? "disabled" : ""}>Update to ${esc(update.available.version)}</button>`
          : `<button data-action="check-update" ${updateBusy() ? "disabled" : ""}>Check for Updates</button>`
      }
      <button data-action="auto-update">${check(autoUpdate.get())}Update Automatically</button>
@@ -1798,9 +1855,9 @@ document.addEventListener("click", (event) => {
     case "check-update":
       closeMenu();
       return void checkForUpdate(true);
-    case "install-update":
+    case "update":
       closeMenu();
-      return void installUpdate();
+      return void updateNow();
     case "quit":
       return void invoke("quit");
     case "w-show-join":
@@ -1878,12 +1935,29 @@ function setWindowStyle(on: boolean) {
 // Window style opens the window at launch; the tray style stays hidden until clicked.
 void invoke("set_app_style", { windowStyle: windowStyle(), show: windowStyle() });
 
+// Just updated because I asked: open the panel and say so. `start` goes back to the room.
+if (justUpdated) {
+  void invoke("show_panel");
+  void getVersion().then((v) => update.onChange(`Updated to version ${v}.`));
+}
+
 void start();
 
-// Updates: check now and every few hours; a dot on the gear when one is ready.
+// Updates: check now and every few hours; a green dot on the update button when one is ready.
 update.onChange = (message) => {
-  if (message !== undefined) S.notice = message;
+  if (message !== undefined) S.notice = message || undefined;
   render();
+  // Messages don't stay for ever, but the download's does until it's done.
+  if (message && !message.startsWith("Downloading")) {
+    setTimeout(() => {
+      if (S.notice === message) { S.notice = undefined; render(); }
+    }, 8_000);
+  }
+};
+update.beforeRestart = prepareForUpdate;
+update.onFailed = () => {
+  afterUpdate = takeAfterUpdate();
+  returnAfterUpdate();
 };
 // With Update Automatically on, a waiting update installs once I'm out of rooms and calls.
 const idleForUpdate = () => !S.call && !S.incoming && !S.sharing;
