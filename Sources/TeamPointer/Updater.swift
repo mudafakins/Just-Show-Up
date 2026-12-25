@@ -4,8 +4,8 @@ import Security
 /// Keeps the app up to date from the project's GitHub Releases.
 ///
 /// A release (made with scripts/release.sh) carries `JustShowUp-mac.zip`. The app
-/// checks on launch and every few hours; when a newer version is out, the settings
-/// gear gets a dot and the menu offers "Update to vX". Installing downloads the zip,
+/// checks on launch and every few hours; when a newer version is out, the update button
+/// gets a green dot and the settings menu offers "Update to vX". Installing downloads the zip,
 /// checks it is signed with the same certificate as this copy, swaps the app in
 /// place and relaunches.
 @MainActor
@@ -20,11 +20,18 @@ final class Updater: ObservableObject {
 
     @Published private(set) var available: Release?
     @Published private(set) var isBusy = false
+    /// Busy because I clicked the button, not checking by itself.
+    @Published private(set) var isWorking = false
 
     /// Shows a short message in the panel (wired to the team's notice line).
     var onMessage: (String) -> Void = { _ in }
     /// Whether restarting now would interrupt anything (a room, a ringing call).
     var isIdle: () -> Bool = { true }
+    /// Called just before restarting for an update I asked for: notes where I am, to go back
+    /// there, and leaves the call properly.
+    var beforeRestart: () async -> Void = {}
+    /// Where to look for the latest release (a self-test looks elsewhere).
+    var feed = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
 
     static let autoKey = "autoUpdate"
     /// Install new versions without asking (on by default), when nothing is going on.
@@ -56,7 +63,19 @@ final class Updater: ObservableObject {
     /// Installs a waiting update when updating automatically and nothing is going on.
     func installIfIdle() async {
         guard Self.installsAutomatically, available != nil, !isBusy, isIdle() else { return }
-        await install()
+        await install(asked: false)
+    }
+
+    /// The update button: looks for the newest version and installs it straight away, in a
+    /// call too (see `beforeRestart`), or says I'm up to date.
+    func updateNow() async {
+        guard !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
+        // It may just be checking, or fetching the update, by itself.
+        while isBusy { try? await Task.sleep(for: .milliseconds(200)) }
+        await check(userInitiated: available == nil)
+        if available != nil { await install(asked: true) }
     }
 
     // MARK: checking
@@ -66,8 +85,7 @@ final class Updater: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         do {
-            let url = URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest")!
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            var request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             let (data, response) = try await URLSession.shared.data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 404 {
@@ -87,7 +105,7 @@ final class Updater: ObservableObject {
             if Self.isNewer(version, than: Self.currentVersion),
                let asset = payload.assets.first(where: { $0.name == Self.macAsset }) {
                 available = Release(version: version, download: asset.browser_download_url)
-                if userInitiated { onMessage("Version \(version) is ready. Choose Update in settings.") }
+                if userInitiated { onMessage("Version \(version) is ready. Click the update button at the top.") }
             } else {
                 available = nil
                 if userInitiated { onMessage("You're on the latest version (\(Self.currentVersion)).") }
@@ -107,15 +125,32 @@ final class Updater: ObservableObject {
         return false
     }
 
+    #if DEBUG
+    /// Shows the dot without a real release.
+    func pretend(version: String) { available = Release(version: version, download: feed) }
+    #endif
+
     // MARK: installing
 
-    func install() async {
+    private func install(asked: Bool) async {
         guard let release = available, !isBusy else { return }
         isBusy = true
         onMessage("Downloading version \(release.version)…")
         do {
+            // Better said now than after the download.
+            try checkReplaceable()
             let newApp = try await download(release)
-            try relaunch(replacingWith: newApp)
+            // By itself it never interrupts: I may have joined a room meanwhile.
+            guard asked || isIdle() else {
+                isBusy = false
+                onMessage("")
+                try? FileManager.default.removeItem(at: newApp.deletingLastPathComponent())
+                return
+            }
+            try swapOnceQuit(newApp)
+            // Nothing can fail from here on, so only now leave the call.
+            if asked { await beforeRestart() }
+            NSApp.terminate(nil)
         } catch {
             isBusy = false
             onMessage((error as? UpdateError)?.message ?? "Update failed: \(error.localizedDescription)")
@@ -146,15 +181,17 @@ final class Updater: ObservableObject {
         return app
     }
 
-    /// Swaps the new app into place once this process has quit, then opens it.
-    private func relaunch(replacingWith newApp: URL) throws {
+    private func checkReplaceable() throws {
         let current = Bundle.main.bundleURL
-        let parent = current.deletingLastPathComponent()
         // Opened straight from Downloads, macOS runs a read-only copy from a hidden
         // folder ("App Translocation"), which can't be replaced.
         guard !current.path.contains("/AppTranslocation/") else { throw UpdateError.translocated }
-        guard FileManager.default.isWritableFile(atPath: parent.path) else { throw UpdateError.notWritable }
+        guard FileManager.default.isWritableFile(atPath: current.deletingLastPathComponent().path) else { throw UpdateError.notWritable }
+    }
 
+    /// Swaps the new app into place once this process has quit, then opens it.
+    private func swapOnceQuit(_ newApp: URL) throws {
+        let current = Bundle.main.bundleURL
         let backup = newApp.deletingLastPathComponent().appendingPathComponent("previous.app")
         let script = """
         while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
@@ -173,7 +210,6 @@ final class Updater: ObservableObject {
                              String(ProcessInfo.processInfo.processIdentifier),
                              current.path, newApp.path, backup.path]
         try process.run()
-        NSApp.terminate(nil)
     }
 
     // MARK: helpers
@@ -204,6 +240,31 @@ final class Updater: ObservableObject {
               let certificates = dict[kSecCodeInfoCertificates as String] as? [SecCertificate],
               let leaf = certificates.first else { return nil }
         return SecCertificateCopyData(leaf) as Data
+    }
+}
+
+/// Where I was when I clicked Update, so the new version can put me back there.
+struct AfterUpdate: Codable, Equatable {
+    /// The room I was in, if any.
+    var room: Int?
+    var isMuted = false
+    var at = Date()
+
+    private static let key = "afterUpdate"
+
+    func save() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key)
+        UserDefaults.standard.synchronize()
+    }
+
+    /// Read once. Nothing if the update was a while ago: opening the app later must not
+    /// put me in a call.
+    static func take(now: Date = Date()) -> AfterUpdate? {
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let note = try? JSONDecoder().decode(AfterUpdate.self, from: data),
+              (0 ..< 120).contains(now.timeIntervalSince(note.at)) else { return nil }
+        return note
     }
 }
 

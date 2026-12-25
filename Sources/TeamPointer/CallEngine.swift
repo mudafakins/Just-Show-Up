@@ -64,7 +64,8 @@ final class CallEngine {
         await AVCaptureDevice.requestAccess(for: .audio)
     }
 
-    func connect(url: String, token: String) async throws {
+    /// `muted` joins without ever opening the microphone.
+    func connect(url: String, token: String, muted: Bool = false) async throws {
         let relay = Relay(engine: self)
         let room = Room(delegate: relay, roomOptions: RoomOptions(
             // Echo cancellation, noise suppression and automatic gain run through macOS's own
@@ -99,7 +100,7 @@ final class CallEngine {
             try await room.connect(url: url, token: token)
             guard self.room === room else { throw CancellationError() }
             myID = room.localParticipant.identity.flatMap { UUID(uuidString: $0.stringValue) }
-            try await room.localParticipant.setMicrophone(enabled: true)
+            if !muted { try await room.localParticipant.setMicrophone(enabled: true) }
             guard self.room === room else { throw CancellationError() }
         } catch {
             // Close this connection only: a newer one may already be up.

@@ -284,13 +284,8 @@ private struct Header: View {
                     Button("Leave Team") { Task { await team.leaveTeam() } }
                     Divider()
                     if let release = updater.available {
-                        if team.call != nil {
-                            Button("Update to \(release.version) (leave the room first)") {}
-                                .disabled(true)
-                        } else {
-                            Button("Update to \(release.version)…") { Task { await updater.install() } }
-                                .disabled(updater.isBusy)
-                        }
+                        Button("Update to \(release.version)") { Task { await updater.updateNow() } }
+                            .disabled(updater.isWorking)
                     } else {
                         Button("Check for Updates") { Task { await updater.check(userInitiated: true) } }
                             .disabled(updater.isBusy)
@@ -309,16 +304,10 @@ private struct Header: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("Settings")
-                // A dot on the gear when an update is ready (on the menu, since
-                // menu labels drop overlays).
-                .overlay(alignment: .topTrailing) {
-                    if updater.available != nil {
-                        Circle().fill(.red).frame(width: 7, height: 7).offset(x: 3, y: -2)
-                            .allowsHitTesting(false)
-                    }
-                }
 
                 Spacer()
+
+                UpdateButton()
 
                 Button { team.isShowingSoundboard.toggle() } label: {
                     Image(systemName: "music.quarternote.3")
@@ -344,6 +333,45 @@ private struct Header: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 10)
+    }
+}
+
+/// Brings the app up to date in one click. A green dot when a new version is out.
+private struct UpdateButton: View {
+    @EnvironmentObject private var updater: Updater
+    @EnvironmentObject private var team: TeamStore
+
+    private var help: String {
+        if updater.isWorking { return "Updating…" }
+        guard let release = updater.available else { return "Check for updates (you have \(Updater.currentVersion))" }
+        return "Update to \(release.version)" + (team.call == nil ? "" : ". You'll be back in the room right after")
+    }
+
+    var body: some View {
+        Button { Task { await updater.updateNow() } } label: {
+            ZStack {
+                if updater.isWorking {
+                    ProgressView().controlSize(.small).scaleEffect(0.8)
+                } else {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .overlay(alignment: .topTrailing) {
+                if updater.available != nil, !updater.isWorking {
+                    Circle().fill(.green).frame(width: 8, height: 8)
+                        .overlay(Circle().stroke(.black, lineWidth: 1.5))
+                        .offset(x: 0, y: 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .disabled(updater.isWorking)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -760,33 +788,71 @@ private struct RoomTile: View {
     }
 }
 
-/// Opens the virtual office: the same rooms as a place you can walk around in.
+/// Opens the virtual office: a picture of the cabin, with the faces of whoever is in a room.
 private struct OfficeButton: View {
     @EnvironmentObject private var team: TeamStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
+    /// Everyone in a room, me first.
+    private var inside: [Teammate] {
+        (team.call != nil ? [team.me].compactMap { $0 } : []) + Rooms.numbers.flatMap { team.teammates(in: $0) }
+    }
+
+    private var label: String {
+        let names = inside.map { $0.id == team.me?.id ? "you" : $0.name.components(separatedBy: " ")[0] }
+        return names.isEmpty ? "Virtual Office" : "Virtual Office, with \(names.joined(separator: ", ")) in the rooms"
+    }
+
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Button { team.showOffice() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "building.2.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("Virtual Office")
-                    .font(.system(size: 12.5, weight: .semibold))
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.forward")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+            ZStack(alignment: .topLeading) {
+                TimelineView(.animation(minimumInterval: 0.1, paused: reduceMotion)) { context in
+                    if let image = OfficeBanner.picture(reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 100_000), bright: isHovered).image() {
+                        Image(decorative: image, scale: 1).interpolation(.none).resizable()
+                    }
+                }
+                // Keeps the words readable over the sky and snow.
+                LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .leading, endPoint: .center)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Virtual Office")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                    Spacer(minLength: 0)
+                    if inside.isEmpty {
+                        HStack(spacing: 4) {
+                            Text("Step inside")
+                            Image(systemName: "arrow.right").font(.system(size: 9, weight: .bold))
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                    } else {
+                        HStack(spacing: -6) {
+                            ForEach(inside.prefix(5)) { MiniAvatar(teammate: $0) }
+                            if inside.count > 5 {
+                                Text("+\(inside.count - 5)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.leading, 10)
+                            }
+                        }
+                    }
+                }
+                .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(isHovered ? 0.09 : 0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(height: 88)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color(red: 1, green: 0.78, blue: 0.4).opacity(isHovered ? 0.75 : 0.3), lineWidth: 1))
+            .contentShape(shape)
         }
         .buttonStyle(PressableStyle())
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .help("See everyone in the rooms, walk around and hang out")
+        .accessibilityLabel(label)
     }
 }
 

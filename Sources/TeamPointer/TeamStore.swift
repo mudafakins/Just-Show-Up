@@ -161,6 +161,8 @@ final class TeamStore: ObservableObject {
     private let engine = CallEngine()
     /// Goes up each time I join or leave, so a slow join knows it's no longer wanted.
     private var joinAttempt = 0
+    /// Set when this start follows an update I asked for.
+    var afterUpdate: AfterUpdate?
     /// Coin flip and table tennis with the people in my room.
     let games = GameStore()
 
@@ -378,7 +380,34 @@ final class TeamStore: ObservableObject {
         await reloadTeam()
         if phase == .inTeam {
             await joinPresence()
+            returnAfterUpdate()
         }
+    }
+
+    // MARK: Updating in a call
+
+    /// Notes the room I'm in and leaves the call, just before restarting for an update.
+    func prepareForUpdate() async {
+        AfterUpdate(room: call?.number, isMuted: call != nil && isMuted).save()
+        guard call != nil else { return }
+        joinAttempt += 1
+        call = nil
+        cancelAllCalls()
+        // Not worth holding the update up for.
+        var hasLeft = false
+        Task { await engine.disconnect(); hasLeft = true }
+        for _ in 0 ..< 20 where !hasLeft { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    /// Back into the room I was in when I clicked Update, still muted if I was.
+    private func returnAfterUpdate() {
+        guard let back = afterUpdate else { return }
+        afterUpdate = nil
+        guard call == nil, let room = back.room, Rooms.numbers.contains(room) else { return }
+        isMuted = back.isMuted
+        let said = notice
+        joinRoom(room)
+        notice = said
     }
 
     private func resetToWelcome() async {
@@ -728,8 +757,6 @@ final class TeamStore: ObservableObject {
         Task {
             if switching { await engine.disconnect() }
             guard await joinAudio(room: room, attempt: attempt) else { return }
-            // Keep my mute setting when moving between rooms.
-            if isMuted { _ = await engine.setMuted(true) }
             await updatePresence()
         }
     }
@@ -751,7 +778,10 @@ final class TeamStore: ObservableObject {
                 "livekit-token", options: .init(body: ["room": room])
             )
             guard isCurrent() else { return false }
-            try await engine.connect(url: pass.url, token: pass.token)
+            // Keep my mute setting when moving between rooms, or coming back after an update.
+            let muted = isMuted
+            try await engine.connect(url: pass.url, token: pass.token, muted: muted)
+            if isCurrent(), isMuted != muted { _ = await engine.setMuted(isMuted) }
         } catch {
             // The engine closed its own connection; a newer join is none of my business.
             guard attempt == joinAttempt else { return false }

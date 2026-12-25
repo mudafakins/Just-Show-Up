@@ -95,10 +95,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
 
+        // Just updated because I asked: say so, and go back to the room I was in.
+        if let back = AfterUpdate.take() {
+            team.afterUpdate = back
+            showUpdateMessage("Updated to version \(Updater.currentVersion).")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showPopover() }
+        }
+
         // Being rung opens the panel so the ring is right there.
         team.onRing = { [weak self] in self?.showForRing() }
 
-        updater.onMessage = { [weak self] message in self?.team.notice = message }
+        updater.onMessage = { [weak self] message in self?.showUpdateMessage(message) }
+        updater.beforeRestart = { [weak self] in await self?.team.prepareForUpdate() }
         updater.isIdle = { [weak self] in
             guard let team = self?.team else { return false }
             return team.call == nil && team.incomingRing == nil && !team.isSharingScreen
@@ -111,10 +119,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         runOfficeSelfTestIfAsked()
         runFestiveSelfTestIfAsked()
         runBoardSelfTestIfAsked()
+        runUpdateSelfTestIfAsked()
         #endif
         #if DEBUG
         RingSelfTest.runIfAsked(team: team)
         #endif
+    }
+
+    /// Update messages go in the panel's notice line and don't stay for ever.
+    private func showUpdateMessage(_ message: String) {
+        team.notice = message.isEmpty ? nil : message
+        guard !message.isEmpty, !message.hasPrefix("Downloading") else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if self?.team.notice == message { self?.team.notice = nil }
+        }
     }
 
     /// The menu bar always shows the app's mark, whatever the app is doing.
@@ -1448,6 +1467,49 @@ extension AppDelegate {
             try? await Task.sleep(for: .seconds(0.3))
             let theirs = await ink("board-2-theirs")
             print("BOARD-SELFTEST \(theirs > mine + 200 ? "ok  " : "FAIL") so does a teammate's (\(mine) to \(theirs))")
+            exit(0)
+        }
+    }
+
+    /// `--update-selftest <feed address> <folder>`: updates from a pretend release as the button
+    /// does. With "panel" as the address it checks going back to the room, and saves pictures
+    /// of the panel with nobody and somebody in the rooms.
+    @MainActor func runUpdateSelfTestIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--update-selftest"), i + 2 < args.count else { return }
+        let folder = URL(fileURLWithPath: args[i + 2])
+        setvbuf(stdout, nil, _IONBF, 0)
+        @MainActor func check(_ ok: Bool, _ what: String) { print("UPDATE-SELFTEST \(ok ? "ok  " : "FAIL") \(what)") }
+        guard args[i + 1] == "panel" else {
+            updater.feed = URL(string: args[i + 1])!
+            updater.onMessage = { print("UPDATE-SELFTEST says: \($0)") }
+            Task { @MainActor in
+                await updater.updateNow()
+                print("UPDATE-SELFTEST still running \(Updater.currentVersion), available: \(updater.available?.version ?? "none"), busy: \(updater.isBusy || updater.isWorking)")
+                exit(0)
+            }
+            return
+        }
+        AfterUpdate(room: 2, isMuted: true).save()
+        let back = AfterUpdate.take()
+        check(back?.room == 2 && back?.isMuted == true, "the room and mute setting come back")
+        check(AfterUpdate.take() == nil, "only once")
+        AfterUpdate(room: 2, isMuted: false, at: Date() - 600).save()
+        check(AfterUpdate.take() == nil, "not when the app is opened much later")
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            await team.prepareForUpdate()
+            check(AfterUpdate.take()?.room == nil, "in no room, there's no room to go back to")
+            showPopover()
+            try? await Task.sleep(for: .seconds(1.5))
+            let panel = popover.contentViewController?.view.window
+            await snap(panel, to: folder.appendingPathComponent("panel-empty.png"))
+            updater.pretend(version: "9.9.9")
+            let others = Array(team.teammates.prefix(3)).map(\.id)
+            team.call = CallState(room: "selftest", number: 1, connected: Set(others), isConnecting: false)
+            try? await Task.sleep(for: .seconds(1.5))
+            await snap(panel, to: folder.appendingPathComponent("panel-busy.png"))
+            team.call = nil
             exit(0)
         }
     }
